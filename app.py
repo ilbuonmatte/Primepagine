@@ -9,30 +9,20 @@ Note oneste sulle fonti, verificate il 26 dicembre 2026:
   la pagina quasi intera, fondo compreso: usiamo quella.
   L'immagine grande 1200px della pagina (/g/...-wmcover.webp)
   risponde 410 e non e' raggiungibile dal server.
-- Il parametro ?d=AAAA-MM-GG non restituisce le edizioni passate
-  (provato su La Stampa: con 2026-12-23 mostra ancora il 24/12) e il
-  pulsante "Edizione precedente" della fonte (POST y=1) resta appeso
-  senza rispondere. Per questo l'archivio e' nostro: ogni edizione
-  vista viene salvata su disco e resta consultabile per data.
-  Su Render il disco puo' non essere persistente: a ogni riavvio o
-  nuovo deploy l'archivio puo' ripartire da zero. Non promettiamo
-  un archivio di 7 giorni che la fonte non ci lascia mantenere.
+- Mostriamo solo le ultime edizioni disponibili dalla fonte, con la
+  loro vera data sotto ogni testata.
 """
 
-import json
-import os
 import re
-import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
-from pathlib import Path
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import requests
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template
 
 app = Flask(__name__)
 
@@ -76,9 +66,6 @@ MESI = {
 GIORNI = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
 NOMI_MESI = ["", "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
              "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
-
-CARTELLA_ARCHIVIO = Path(os.environ.get("PP_ARCHIVIO", Path(__file__).parent / "archivio"))
-MAX_DATE_ARCHIVIO = 7
 
 _cache = {}
 _lock = threading.Lock()
@@ -135,61 +122,6 @@ def _url_immagine(html: str, pagina_url: str):
     raise ValueError("Immagine non trovata nella pagina fonte")
 
 
-def _salva_in_archivio(chiave: str, data_edizione: date, dati: bytes, content_type: str):
-    """Salvataggio proprio, best effort: se il disco non e' scrivibile, pazienza."""
-    try:
-        cartella = CARTELLA_ARCHIVIO / data_edizione.isoformat()
-        cartella.mkdir(parents=True, exist_ok=True)
-        estensione = ".webp" if "webp" in content_type else ".jpg"
-        percorso = cartella / f"{chiave}{estensione}"
-        if not percorso.exists() or percorso.stat().st_size != len(dati):
-            percorso.write_bytes(dati)
-        indice = cartella / "indice.json"
-        voci = {}
-        if indice.exists():
-            try:
-                voci = json.loads(indice.read_text(encoding="utf-8"))
-            except Exception:
-                voci = {}
-        voci[chiave] = {"file": percorso.name, "content_type": content_type}
-        indice.write_text(json.dumps(voci), encoding="utf-8")
-        # Tieni solo le ultime date, senza toccare altro.
-        date_dir = sorted(
-            p for p in CARTELLA_ARCHIVIO.iterdir()
-            if p.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.name)
-        )
-        for vecchia in date_dir[:-MAX_DATE_ARCHIVIO]:
-            shutil.rmtree(vecchia, ignore_errors=True)
-    except Exception:
-        pass
-
-
-def date_archivio():
-    try:
-        return sorted(
-            (p.name for p in CARTELLA_ARCHIVIO.iterdir()
-             if p.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.name)),
-            reverse=True,
-        )
-    except Exception:
-        return []
-
-
-def _leggi_archivio(chiave: str, data_iso: str):
-    cartella = CARTELLA_ARCHIVIO / data_iso
-    indice = cartella / "indice.json"
-    if not indice.exists():
-        return None
-    try:
-        voce = json.loads(indice.read_text(encoding="utf-8")).get(chiave)
-        if not voce:
-            return None
-        percorso = cartella / voce["file"]
-        return percorso.read_bytes(), voce.get("content_type", "image/webp")
-    except Exception:
-        return None
-
-
 def _scarica(chiave: str):
     """Scarica pagina fonte + immagine di una testata. Solleva in caso di errore."""
     _, _, pagina_url, _ = PER_CHIAVE[chiave]
@@ -235,8 +167,6 @@ def edizione(chiave: str, forza: bool = False):
     with _lock:
         _cache[chiave] = nuova
         _ultima_verifica = datetime.now(FUSO)
-    if nuova["data_edizione"]:
-        _salva_in_archivio(chiave, nuova["data_edizione"], nuova["bytes"], nuova["content_type"])
     return nuova
 
 
@@ -297,10 +227,6 @@ def api_dati():
         "ultima_verifica": (
             _ultima_verifica.strftime("%d/%m/%Y alle %H:%M") if _ultima_verifica else None
         ),
-        "archivio": [
-            {"data": d, "data_lunga": data_lunga(date.fromisoformat(d))}
-            for d in date_archivio()
-        ],
         "giornali": voci,
     })
 
@@ -322,21 +248,11 @@ def aggiornamenti():
 def img(nome):
     if nome not in PER_CHIAVE:
         return "Giornale non trovato", 404
-    data_richiesta = request.args.get("data", "")
-    if data_richiesta:
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_richiesta):
-            return "Data non valida", 400
-        salvata = _leggi_archivio(nome, data_richiesta)
-        if salvata is None:
-            # Mai spacciare un'altra edizione per la data richiesta.
-            return "Edizione non in archivio per questa data", 404
-        dati, content_type = salvata
-    else:
-        try:
-            voce = edizione(nome)
-        except Exception:
-            return "Prima pagina non disponibile in questo momento", 502
-        dati, content_type = voce["bytes"], voce["content_type"]
+    try:
+        voce = edizione(nome)
+    except Exception:
+        return "Prima pagina non disponibile in questo momento", 502
+    dati, content_type = voce["bytes"], voce["content_type"]
     risposta = Response(dati, mimetype=content_type)
     risposta.headers["Cache-Control"] = "public, max-age=1800"
     return risposta

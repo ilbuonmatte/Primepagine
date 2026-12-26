@@ -38,30 +38,39 @@
     background: var(--carta); color: var(--inchiostro);
     background-image: repeating-linear-gradient(0deg, rgba(127,110,70,.05) 0 1px, transparent 1px 3px);
   }
+  /* Intestazione sul modello del Matteo Times: folio, titolo, motto,
+     sezioni, tutto centrato; font di PP, niente gotico. */
   header {
-    display: flex; align-items: center; gap: 12px;
-    max-width: 1100px; margin: 0 auto; padding: 12px 16px 4px;
+    max-width: 1100px; margin: 0 auto; padding: 10px 16px 0;
+    text-align: center;
   }
-  header img { width: 52px; height: 52px; border-radius: 12px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
-  .titoli { flex: 1; min-width: 0; }
-  h1 { font-family: 'Playfair Display', Georgia, serif; font-weight: 900; font-size: 28px; margin: 0; line-height: 1.05; }
-  .sottotitolo { color: var(--rosso); font-style: italic; font-size: 14px; }
+  .folio {
+    display: flex; justify-content: space-between; gap: 12px;
+    font-size: 12.5px; color: var(--grigio-testo);
+    border-bottom: 1px solid var(--bordo); padding-bottom: 5px;
+  }
+  .folio .folio-data { text-align: left; }
+  .folio .folio-testate { text-align: right; white-space: nowrap; }
+  header img {
+    width: 40px; height: 40px; border-radius: 10px; background: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25); margin-top: 8px;
+  }
+  h1 { font-family: 'Playfair Display', Georgia, serif; font-weight: 900; font-size: 36px; margin: 2px 0 0; line-height: 1.05; }
+  .sottotitolo { color: var(--rosso); font-style: italic; font-size: 14.5px; margin-top: 2px; }
+  .sezioni {
+    margin-top: 8px; padding: 6px 0; font-size: 11.5px;
+    letter-spacing: .18em; text-transform: uppercase; color: var(--grigio-testo);
+    border-top: 3px double var(--bordo); border-bottom: 1px solid var(--bordo);
+  }
   .tema-btn {
     border: 2px solid var(--bordo); background: var(--scheda); color: var(--inchiostro);
-    border-radius: 999px; width: 42px; height: 42px; font-size: 19px; cursor: pointer; flex: none;
+    border-radius: 8px; width: 42px; height: 42px; font-size: 18px; cursor: pointer; flex: none;
   }
   .edizione {
-    max-width: 1100px; margin: 6px auto 0; padding: 0 16px;
-    font-size: 15px; color: var(--grigio-testo);
+    max-width: 1100px; margin: 7px auto 0; padding: 0 16px;
+    font-size: 14px; color: var(--grigio-testo); text-align: center;
   }
   .edizione strong { color: var(--inchiostro); }
-  .avviso {
-    display: none; max-width: 1100px; margin: 8px auto 0; padding: 8px 16px;
-  }
-  .avviso span {
-    display: block; border: 1px solid var(--rosso); color: var(--rosso);
-    border-radius: 8px; padding: 8px 12px; font-size: 14px; background: var(--scheda);
-  }
   .strumenti {
     position: sticky; top: 0; z-index: 20; background: var(--carta);
     border-bottom: 1px solid var(--bordo); padding: 8px 0 6px; margin-top: 10px;
@@ -73,17 +82,13 @@
     border-radius: 8px; font-family: inherit; font-size: 15px;
     background: var(--scheda); color: var(--inchiostro);
   }
-  .riga-ricerca select {
-    padding: 9px 6px; border: 1px solid var(--bordo); border-radius: 8px;
-    font-family: inherit; font-size: 14px; background: var(--scheda); color: var(--inchiostro);
-    width: 150px; flex: none;
-  }
   .vista-btn {
     border: 2px solid var(--bordo); background: var(--scheda); color: var(--inchiostro);
     border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 14px; cursor: pointer; flex: none;
   }
   .filtri {
     display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px;
+    justify-content: safe center;
     scrollbar-width: none; -webkit-overflow-scrolling: touch;
   }
   .filtri::-webkit-scrollbar { display: none; }
@@ -93,7 +98,7 @@
     font-family: inherit; font-size: 14px;
   }
   .filtro.attivo { background: var(--inchiostro); color: var(--carta); border-color: var(--inchiostro); }
-  .contatore { font-size: 13px; color: var(--grigio-testo); padding: 4px 0 0; }
+  .contatore { font-size: 13px; color: var(--grigio-testo); padding: 4px 0 0; text-align: center; }
   main { max-width: 1100px; margin: 0 auto; padding: 16px; }
   .grid { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; align-items: flex-start; }
   .card {
@@ -135,8 +140,8 @@
   body.miniature .data { font-size: 11px; padding: 6px 4px; }
   @media (min-width: 760px) {
     body.miniature .grid { grid-template-columns: repeat(4, 1fr); }
-    h1 { font-size: 36px; }
-    header img { width: 64px; height: 64px; }
+    h1 { font-size: 52px; }
+    header img { width: 48px; height: 48px; }
   }
   .vuoto { display: none; text-align: center; padding: 44px 16px; color: var(--grigio-testo); }
   .vuoto button {
@@ -187,25 +192,24 @@
 <body>
 
 <header>
-  <img src="/static/logo.png" alt="Logo Prime Pagine">
-  <div class="titoli">
-    <h1>Prime Pagine</h1>
-    <div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
+  <div class="folio">
+    <span class="folio-data" id="folio-data"></span>
+    <span class="folio-testate" id="folio-testate"></span>
   </div>
-  <button class="tema-btn" id="tema-btn" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro">☾</button>
+  <img src="/static/logo.png" alt="Logo Prime Pagine">
+  <h1>Prime Pagine</h1>
+  <div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
+  <div class="sezioni">Nazionale • Economia • Sport • Regionale</div>
 </header>
 
 <div class="edizione" id="edizione">Caricamento delle edizioni…</div>
-<div class="avviso" id="avviso"><span id="avviso-testo"></span></div>
 
 <div class="strumenti">
   <div class="strumenti-interno">
     <div class="riga-ricerca">
       <input type="search" id="ricerca" placeholder="Cerca…" aria-label="Cerca un giornale">
-      <select id="archivio" aria-label="Edizione da guardare">
-        <option value="">Ultime disponibili</option>
-      </select>
       <button class="vista-btn" id="vista-btn" title="Vista grande o miniature">▦ Miniature</button>
+      <button class="tema-btn" id="tema-btn" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro">☾</button>
     </div>
     <div class="filtri" id="filtri">
       <button class="filtro attivo" data-categoria="tutti">Tutti</button>
@@ -231,7 +235,7 @@
       <div class="contenitore-immagine">
         <div class="scheletro"></div>
         <img class="prima-pagina" src="/img/{{ g.chiave }}" alt="Prima pagina {{ g.nome }}" loading="lazy">
-        <div class="mancante">Edizione non disponibile per questa data.</div>
+        <div class="mancante">Prima pagina non disponibile in questo momento.</div>
       </div>
       <div class="data">Verifica in corso…</div>
     </article>
@@ -244,9 +248,8 @@
 </main>
 
 <footer>
+  <div id="nota-edizioni"></div>
   <div id="aggiornamento"></div>
-  <div>Prime pagine raccolte da giornalone.it. L'archivio conserva le edizioni viste da questo sito:
-  si costruisce giorno per giorno e può ripartire da zero quando il server si riavvia.</div>
 </footer>
 
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Prima pagina ingrandita">
@@ -274,7 +277,17 @@
   var grid = document.getElementById('grid');
   var carte = Array.prototype.slice.call(grid.children);
   var datiPerChiave = {};
-  var dataArchivio = ''; // '' = ultime disponibili
+
+  /* ---------- Folio: data di oggi a sinistra, testate a destra ---------- */
+  (function () {
+    var oggi = new Intl.DateTimeFormat('it-IT', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+      timeZone: 'Europe/Rome'
+    }).format(new Date());
+    document.getElementById('folio-data').textContent =
+      oggi.charAt(0).toUpperCase() + oggi.slice(1);
+    document.getElementById('folio-testate').textContent = carte.length + ' testate';
+  })();
 
   function toast(testo) {
     var el = document.getElementById('toast');
@@ -376,7 +389,7 @@
 
   /* ---------- Immagini e date ---------- */
   function urlImmagine(chiave) {
-    return '/img/' + chiave + (dataArchivio ? '?data=' + dataArchivio : '');
+    return '/img/' + chiave;
   }
   function caricaImmagini() {
     carte.forEach(function (c) {
@@ -393,9 +406,7 @@
       img.onerror = function () {
         scheletro.style.display = 'none';
         mancante.style.display = 'flex';
-        mancante.textContent = dataArchivio
-          ? 'Edizione non in archivio per questa data.'
-          : 'Prima pagina non disponibile in questo momento.';
+        mancante.textContent = 'Prima pagina non disponibile in questo momento.';
       };
       img.src = urlImmagine(c.dataset.chiave);
     });
@@ -403,10 +414,6 @@
   function aggiornaDate() {
     carte.forEach(function (c) {
       var el = c.querySelector('.data');
-      if (dataArchivio) {
-        el.textContent = 'Edizione in archivio: ' + dataArchivio.split('-').reverse().join('/');
-        return;
-      }
       var d = datiPerChiave[c.dataset.chiave];
       el.textContent = d && d.data_edizione_lunga
         ? 'Edizione di ' + d.data_edizione_lunga
@@ -429,26 +436,15 @@
         edizione.textContent = 'Date delle edizioni non disponibili in questo momento.';
       }
       if (dati.data_principale && !dati.di_oggi) {
-        document.getElementById('avviso').style.display = 'block';
-        document.getElementById('avviso-testo').textContent = dati.quante_di_oggi > 0
-          ? 'Oggi, ' + dati.oggi_lunga + ', sono già uscite ' + dati.quante_di_oggi +
-            ' edizioni su ' + dati.quante_con_data + ': le altre qui sotto sono ancora ' +
-            'le ultime disponibili, con la loro data scritta sotto ogni testata.'
-          : 'Oggi, ' + dati.oggi_lunga + ', le edizioni nuove non sono ancora uscite ' +
-            'o i quotidiani non sono in edicola: qui sotto trovi le ultime disponibili, ' +
-            'del ' + dati.data_principale_lunga + '.';
+        document.getElementById('nota-edizioni').textContent = dati.quante_di_oggi > 0
+          ? dati.quante_di_oggi + ' edizioni su ' + dati.quante_con_data +
+            ' sono di oggi; le altre sono le ultime disponibili, con la data sotto ogni testata.'
+          : 'Le edizioni di oggi non sono ancora uscite: qui sopra ci sono le ultime ' +
+            'disponibili, con la data sotto ogni testata.';
       }
       document.getElementById('aggiornamento').textContent = dati.ultima_verifica
         ? 'Ultima verifica delle fonti: ' + dati.ultima_verifica + '.'
         : '';
-      var select = document.getElementById('archivio');
-      (dati.archivio || []).forEach(function (voce) {
-        if (voce.data === dati.data_principale) return; // è già "ultime disponibili"
-        var opt = document.createElement('option');
-        opt.value = voce.data;
-        opt.textContent = 'Archivio: ' + voce.data_lunga;
-        select.appendChild(opt);
-      });
       aggiornaDate();
     })
     .catch(function () {
@@ -457,21 +453,11 @@
       aggiornaDate();
     });
 
-  document.getElementById('archivio').addEventListener('change', function (e) {
-    dataArchivio = e.target.value;
-    caricaImmagini();
-    aggiornaDate();
-    if (dataArchivio) toast('Stai guardando l\'archivio del ' +
-      dataArchivio.split('-').reverse().join('/'));
-  });
-
   /* ---------- Condivisione ---------- */
   function condividi(carta) {
     var nome = carta.dataset.nome;
     var d = datiPerChiave[carta.dataset.chiave];
-    var quando = dataArchivio
-      ? 'del ' + dataArchivio.split('-').reverse().join('/')
-      : (d && d.data_edizione_lunga ? 'di ' + d.data_edizione_lunga : '');
+    var quando = d && d.data_edizione_lunga ? 'di ' + d.data_edizione_lunga : '';
     var testo = 'Prima pagina ' + nome + (quando ? ' ' + quando : '');
     var url = window.location.origin + urlImmagine(carta.dataset.chiave);
     if (navigator.share) {
