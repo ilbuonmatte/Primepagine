@@ -4,221 +4,634 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Prime Pagine dei Giornali</title>
-
 <link rel="icon" href="/static/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/logo.png">
 <link rel="manifest" href="/static/manifest.json">
 <meta name="theme-color" content="#111111">
-
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
-
+<script>
+  // Tema prima del disegno, per non lampeggiare: scelta salvata o sistema.
+  (function () {
+    var salvato = null;
+    try { salvato = localStorage.getItem('tema'); } catch (e) {}
+    var scuro = salvato ? salvato === 'scuro'
+      : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (scuro) document.documentElement.dataset.tema = 'scuro';
+  })();
+</script>
 <style>
   :root {
-    --carta: #f4efe4;
-    --carta-scura: #e9e2d0;
-    --inchiostro: #1a1a1a;
-    --rosso: #7a1f1f;
-    --grigio-testo: #5a5548;
+    --carta: #f4efe4; --carta-scura: #e9e2d0; --scheda: #fffdf8;
+    --inchiostro: #1a1a1a; --rosso: #7a1f1f; --grigio-testo: #5a5548;
+    --bordo: #d8d0ba; --barra: #1a1a1a; --barra-testo: #f4efe4;
   }
-
+  html[data-tema="scuro"] {
+    --carta: #171512; --carta-scura: #26221c; --scheda: #211e19;
+    --inchiostro: #efe8d8; --rosso: #d98a8a; --grigio-testo: #b3ab99;
+    --bordo: #453f33; --barra: #0d0c0a; --barra-testo: #f4efe4;
+  }
+  * { box-sizing: border-box; }
   body {
-    font-family: 'Source Serif 4', Georgia, serif;
-    background: var(--carta);
-    background-image: repeating-linear-gradient(0deg, rgba(0,0,0,0.015) 0px, rgba(0,0,0,0.015) 1px, transparent 1px, transparent 3px);
-    margin: 0;
-    padding: 20px;
-    color: var(--inchiostro);
+    font-family: 'Source Serif 4', Georgia, serif; margin: 0;
+    background: var(--carta); color: var(--inchiostro);
+    background-image: repeating-linear-gradient(0deg, rgba(127,110,70,.05) 0 1px, transparent 1px 3px);
   }
-
-  .intestazione { display:flex; flex-direction:column; align-items:center; margin-bottom:6px; }
-  .intestazione img { width:220px; height:220px; border-radius:24px; background:#fff; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
-
-  h1 { text-align:center; font-family: 'Playfair Display', Georgia, serif; font-weight:900; font-size:44px; color: var(--inchiostro); margin: 16px 0 4px; letter-spacing: 0.5px; }
-  .sottotitolo { text-align:center; color: var(--rosso); font-family: 'Source Serif 4', serif; font-style: italic; font-size: 15px; margin-bottom: 26px; border-top: 2px solid var(--inchiostro); border-bottom: 2px solid var(--inchiostro); padding: 6px 0; max-width: 360px; margin-left:auto; margin-right:auto; }
-
-  .info-sezione { text-align:center; font-size:14px; color:var(--grigio-testo); margin-bottom:20px; }
-
-  .filtri { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-bottom:20px; }
-  .filtro { padding:8px 16px; background:#fffdf8; border:2px solid #d8d0ba; border-radius:6px; cursor:pointer; font-size:13px; transition:all .2s; }
-  .filtro:hover { border-color:var(--rosso); }
-  .filtro.attivo { background:var(--inchiostro); color:var(--carta); border-color:var(--inchiostro); }
-
-  .ricerca-box { text-align:center; margin-bottom:24px; }
-  .ricerca-box input { padding:10px 14px; width:90%; max-width:360px; border:1px solid #d8d0ba; border-radius:6px; font-family:inherit; font-size:15px; }
-
-  .grid { display:flex; flex-wrap:wrap; gap:24px; justify-content:center; align-items:flex-start; }
-
-  .card { position:relative; background:#fffdf8; border-radius:4px; box-shadow: 0 3px 10px rgba(0,0,0,.18); overflow:hidden; width:420px; max-width:95vw; border: 1px solid #d8d0ba; }
-  .card.nascosto { display:none; }
-  .card h2 { margin:0; padding:14px 16px; background: var(--inchiostro); color: var(--carta); font-family: 'Playfair Display', Georgia, serif; font-weight:700; font-size:20px; letter-spacing:0.5px; }
-  .card .categoria-icon { font-size:10px; margin-right:6px; }
-
-  .contenitore-immagine { position:relative; background: var(--carta-scura); min-height: 200px; }
-  .scheletro { position:absolute; inset:0; background: linear-gradient(100deg, #e9e2d0 30%, #f4efe4 50%, #e9e2d0 70%); background-size: 200% 100%; animation: scorrimento 1.4s ease-in-out infinite; }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    max-width: 1100px; margin: 0 auto; padding: 12px 16px 4px;
+  }
+  header img { width: 52px; height: 52px; border-radius: 12px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+  .titoli { flex: 1; min-width: 0; }
+  h1 { font-family: 'Playfair Display', Georgia, serif; font-weight: 900; font-size: 28px; margin: 0; line-height: 1.05; }
+  .sottotitolo { color: var(--rosso); font-style: italic; font-size: 14px; }
+  .tema-btn {
+    border: 2px solid var(--bordo); background: var(--scheda); color: var(--inchiostro);
+    border-radius: 999px; width: 42px; height: 42px; font-size: 19px; cursor: pointer; flex: none;
+  }
+  .edizione {
+    max-width: 1100px; margin: 6px auto 0; padding: 0 16px;
+    font-size: 15px; color: var(--grigio-testo);
+  }
+  .edizione strong { color: var(--inchiostro); }
+  .avviso {
+    display: none; max-width: 1100px; margin: 8px auto 0; padding: 8px 16px;
+  }
+  .avviso span {
+    display: block; border: 1px solid var(--rosso); color: var(--rosso);
+    border-radius: 8px; padding: 8px 12px; font-size: 14px; background: var(--scheda);
+  }
+  .strumenti {
+    position: sticky; top: 0; z-index: 20; background: var(--carta);
+    border-bottom: 1px solid var(--bordo); padding: 8px 0 6px; margin-top: 10px;
+  }
+  .strumenti-interno { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+  .riga-ricerca { display: flex; gap: 8px; align-items: center; }
+  .riga-ricerca input {
+    flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--bordo);
+    border-radius: 8px; font-family: inherit; font-size: 15px;
+    background: var(--scheda); color: var(--inchiostro);
+  }
+  .riga-ricerca select {
+    padding: 9px 6px; border: 1px solid var(--bordo); border-radius: 8px;
+    font-family: inherit; font-size: 14px; background: var(--scheda); color: var(--inchiostro);
+    width: 150px; flex: none;
+  }
+  .vista-btn {
+    border: 2px solid var(--bordo); background: var(--scheda); color: var(--inchiostro);
+    border-radius: 8px; padding: 7px 10px; font-family: inherit; font-size: 14px; cursor: pointer; flex: none;
+  }
+  .filtri {
+    display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .filtri::-webkit-scrollbar { display: none; }
+  .filtro {
+    flex: none; padding: 7px 13px; background: var(--scheda); color: var(--inchiostro);
+    border: 2px solid var(--bordo); border-radius: 999px; cursor: pointer;
+    font-family: inherit; font-size: 14px;
+  }
+  .filtro.attivo { background: var(--inchiostro); color: var(--carta); border-color: var(--inchiostro); }
+  .contatore { font-size: 13px; color: var(--grigio-testo); padding: 4px 0 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; align-items: flex-start; }
+  .card {
+    position: relative; background: var(--scheda); border-radius: 6px;
+    box-shadow: 0 3px 10px rgba(0,0,0,.18); overflow: hidden;
+    width: 420px; max-width: 100%; border: 1px solid var(--bordo);
+  }
+  .card.nascosto { display: none; }
+  .card h2 {
+    margin: 0; padding: 12px 84px 12px 14px; background: var(--barra); color: var(--barra-testo);
+    font-family: 'Playfair Display', Georgia, serif; font-weight: 700; font-size: 19px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .azioni { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; gap: 2px; }
+  .azioni button {
+    background: none; border: none; cursor: pointer; color: #a49c88;
+    font-size: 21px; line-height: 1; padding: 7px 6px;
+  }
+  .azioni .stella.attiva { color: #d4a017; }
+  .contenitore-immagine { position: relative; background: var(--carta-scura); aspect-ratio: 3 / 4; cursor: zoom-in; }
+  .scheletro { position: absolute; inset: 0; background: linear-gradient(100deg, var(--carta-scura) 30%, var(--carta) 50%, var(--carta-scura) 70%); background-size: 200% 100%; animation: scorrimento 1.4s ease-in-out infinite; }
   @keyframes scorrimento { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-  .card img.prima-pagina { position:relative; z-index:1; width:100%; height:auto; display:block; object-fit:contain; opacity:0; transition: opacity .35s ease; }
-  .card img.prima-pagina.caricata { opacity:1; }
-
-  .data { text-align:center; padding:10px; font-size:13px; color: var(--grigio-testo); font-style:italic; border-top:1px solid #e3dbc5; }
-
-  .stella { position:absolute; top:8px; right:12px; background:none; border:none; font-size:22px; cursor:pointer; color:#8a8474; line-height:1; padding:4px; z-index:2; }
-  .stella.attiva { color:#d4a017; }
+  .card img.prima-pagina {
+    position: relative; z-index: 1; width: 100%; height: 100%;
+    display: block; object-fit: contain; opacity: 0; transition: opacity .35s ease;
+  }
+  .card img.prima-pagina.caricata { opacity: 1; }
+  .mancante {
+    position: absolute; inset: 0; z-index: 1; display: none;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 20px; color: var(--grigio-testo); font-style: italic;
+  }
+  .data { text-align: center; padding: 9px; font-size: 13px; color: var(--grigio-testo); font-style: italic; border-top: 1px solid var(--bordo); }
+  /* Vista miniature */
+  body.miniature .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  body.miniature .card { width: auto; }
+  body.miniature .card h2 { font-size: 14px; padding: 8px 58px 8px 9px; }
+  body.miniature .azioni button { font-size: 16px; padding: 5px 3px; }
+  body.miniature .data { font-size: 11px; padding: 6px 4px; }
+  @media (min-width: 760px) {
+    body.miniature .grid { grid-template-columns: repeat(4, 1fr); }
+    h1 { font-size: 36px; }
+    header img { width: 64px; height: 64px; }
+  }
+  .vuoto { display: none; text-align: center; padding: 44px 16px; color: var(--grigio-testo); }
+  .vuoto button {
+    margin-top: 12px; padding: 9px 18px; border-radius: 999px; cursor: pointer;
+    border: 2px solid var(--inchiostro); background: var(--inchiostro); color: var(--carta);
+    font-family: inherit; font-size: 15px;
+  }
+  footer {
+    max-width: 1100px; margin: 0 auto; padding: 6px 16px 30px;
+    font-size: 13px; color: var(--grigio-testo); text-align: center;
+  }
+  /* Ingrandimento */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 50; background: #0a0907;
+    display: none; flex-direction: column;
+  }
+  .lightbox.aperta { display: flex; }
+  .lb-barra {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px; color: #f4efe4;
+  }
+  .lb-titolo { flex: 1; min-width: 0; }
+  .lb-titolo .nome { font-family: 'Playfair Display', Georgia, serif; font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb-titolo .quando { font-size: 13px; color: #c9c0a8; font-style: italic; }
+  .lb-barra button {
+    background: rgba(255,255,255,.1); color: #f4efe4; border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; min-width: 42px; height: 42px; font-size: 18px; cursor: pointer; flex: none;
+  }
+  .lb-palco { flex: 1; overflow: hidden; position: relative; touch-action: none; }
+  .lb-palco img {
+    position: absolute; left: 50%; top: 50%; max-width: 100%; max-height: 100%;
+    transform-origin: center center; user-select: none; -webkit-user-drag: none;
+  }
+  .lb-freccia {
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+    background: rgba(255,255,255,.12); color: #f4efe4; border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; width: 44px; height: 44px; font-size: 22px; cursor: pointer;
+  }
+  #lb-prec { left: 8px; } #lb-succ { right: 8px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
+    background: var(--inchiostro); color: var(--carta); padding: 10px 18px; border-radius: 999px;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: all .25s; z-index: 60;
+    max-width: 92vw; text-align: center;
+  }
+  .toast.visibile { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
 </head>
 <body>
 
-<div class="intestazione">
+<header>
   <img src="/static/logo.png" alt="Logo Prime Pagine">
-</div>
-<h1>Prime Pagine di Oggi</h1>
-<div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
-
-<div class="info-sezione">
-  <span id="contatore">Caricamento...</span>
-</div>
-
-<div class="filtri">
-  <button class="filtro attivo" data-categoria="tutti">Tutti</button>
-  <button class="filtro" data-categoria="nazionale">🇮🇹 Nazionale</button>
-  <button class="filtro" data-categoria="economia">💼 Economia</button>
-  <button class="filtro" data-categoria="regionale">🏛️ Regionale</button>
-</div>
-
-<div class="ricerca-box">
-  <input type="text" id="ricerca" placeholder="Cerca un giornale...">
-</div>
-
-<div class="grid" id="grid">
-  {% for chiave, nome in giornali.items() %}
-  <div class="card" data-chiave="{{ chiave }}" data-nome="{{ nome }}" data-categoria="
-  {%- if chiave in ['corriere', 'repubblica', 'sole24ore', 'ilgiornale', 'libero', 'laverita', 'manifesto', 'avvenire', 'fattoquotidiano', 'stampa', 'domani'] -%}
-    nazionale
-  {%- elif chiave == 'sole24ore' -%}
-    economia
-  {%- elif chiave in ['quotidianolecce', 'gazzettamezzogiorno', 'corrieremezzo'] -%}
-    regionale
-  {%- else -%}
-    nazionale
-  {%- endif -%}
-  ">
-    <button class="stella" onclick="toggleFavorito('{{ chiave }}', this)">★</button>
-    <h2><span class="categoria-icon" data-icon="
-    {%- if chiave in ['corriere', 'repubblica', 'sole24ore', 'ilgiornale', 'libero', 'laverita', 'manifesto', 'avvenire', 'fattoquotidiano', 'stampa', 'domani'] -%}
-      🇮🇹
-    {%- elif chiave == 'sole24ore' -%}
-      💼
-    {%- elif chiave in ['quotidianolecce', 'gazzettamezzogiorno', 'corrieremezzo'] -%}
-      🏛️
-    {%- else -%}
-      🇮🇹
-    {%- endif -%}
-    "></span>{{ nome }}</h2>
-    <div class="contenitore-immagine">
-      <div class="scheletro"></div>
-      <img class="prima-pagina" src="/img/{{ chiave }}" alt="Prima pagina {{ nome }}"
-           onload="this.classList.add('caricata'); this.previousElementSibling.style.display='none';"
-           onerror="this.onerror=null; this.src='https://via.placeholder.com/500x650?text=Immagine+non+disponibile'; this.classList.add('caricata'); this.previousElementSibling.style.display='none';">
-    </div>
-    <div class="data data-agg"></div>
+  <div class="titoli">
+    <h1>Prime Pagine</h1>
+    <div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
   </div>
-  {% endfor %}
+  <button class="tema-btn" id="tema-btn" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro">☾</button>
+</header>
+
+<div class="edizione" id="edizione">Caricamento delle edizioni…</div>
+<div class="avviso" id="avviso"><span id="avviso-testo"></span></div>
+
+<div class="strumenti">
+  <div class="strumenti-interno">
+    <div class="riga-ricerca">
+      <input type="search" id="ricerca" placeholder="Cerca…" aria-label="Cerca un giornale">
+      <select id="archivio" aria-label="Edizione da guardare">
+        <option value="">Ultime disponibili</option>
+      </select>
+      <button class="vista-btn" id="vista-btn" title="Vista grande o miniature">▦ Miniature</button>
+    </div>
+    <div class="filtri" id="filtri">
+      <button class="filtro attivo" data-categoria="tutti">Tutti</button>
+      <button class="filtro" data-categoria="preferiti">★ Preferiti</button>
+      <button class="filtro" data-categoria="nazionale">🇮🇹 Nazionale</button>
+      <button class="filtro" data-categoria="economia">💼 Economia</button>
+      <button class="filtro" data-categoria="sport">⚽ Sport</button>
+      <button class="filtro" data-categoria="regionale">🏛️ Regionale</button>
+    </div>
+    <div class="contatore" id="contatore"></div>
+  </div>
 </div>
+
+<main>
+  <div class="grid" id="grid">
+    {% for g in giornali %}
+    <article class="card" data-chiave="{{ g.chiave }}" data-nome="{{ g.nome }}" data-categorie="{{ g.categorie }}">
+      <div class="azioni">
+        <button class="condividi" title="Condividi questa prima pagina" aria-label="Condividi {{ g.nome }}">↗</button>
+        <button class="stella" title="Preferito" aria-label="Segna {{ g.nome }} come preferito">★</button>
+      </div>
+      <h2>{{ g.nome }}</h2>
+      <div class="contenitore-immagine">
+        <div class="scheletro"></div>
+        <img class="prima-pagina" src="/img/{{ g.chiave }}" alt="Prima pagina {{ g.nome }}" loading="lazy">
+        <div class="mancante">Edizione non disponibile per questa data.</div>
+      </div>
+      <div class="data">Verifica in corso…</div>
+    </article>
+    {% endfor %}
+  </div>
+  <div class="vuoto" id="vuoto">
+    <div>Nessun giornale trovato con questa ricerca o questo filtro.</div>
+    <button id="mostra-tutti" type="button">Mostra tutti</button>
+  </div>
+</main>
+
+<footer>
+  <div id="aggiornamento"></div>
+  <div>Prime pagine raccolte da giornalone.it. L'archivio conserva le edizioni viste da questo sito:
+  si costruisce giorno per giorno e può ripartire da zero quando il server si riavvia.</div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Prima pagina ingrandita">
+  <div class="lb-barra">
+    <div class="lb-titolo">
+      <div class="nome" id="lb-nome"></div>
+      <div class="quando" id="lb-quando"></div>
+    </div>
+    <button id="lb-meno" title="Riduci" aria-label="Riduci">−</button>
+    <button id="lb-piu" title="Ingrandisci" aria-label="Ingrandisci">+</button>
+    <button id="lb-condividi" title="Condividi" aria-label="Condividi">↗</button>
+    <button id="lb-chiudi" title="Chiudi" aria-label="Chiudi">✕</button>
+  </div>
+  <div class="lb-palco" id="lb-palco">
+    <button class="lb-freccia" id="lb-prec" aria-label="Giornale precedente">‹</button>
+    <img id="lb-img" alt="">
+    <button class="lb-freccia" id="lb-succ" aria-label="Giornale successivo">›</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
 
 <script>
-  document.querySelectorAll('.data-agg').forEach(el => el.textContent = 'Verifica in corso...');
+(function () {
+  'use strict';
+  var grid = document.getElementById('grid');
+  var carte = Array.prototype.slice.call(grid.children);
+  var datiPerChiave = {};
+  var dataArchivio = ''; // '' = ultime disponibili
 
-  fetch('/aggiornamenti')
-    .then(r => r.json())
-    .then(dati => {
-      document.querySelectorAll('.card').forEach(c => {
-        const chiave = c.dataset.chiave;
-        const el = c.querySelector('.data-agg');
-        el.textContent = dati[chiave] ? ('Ultima prima pagina: ' + dati[chiave]) : 'Data non disponibile';
-      });
-    })
-    .catch(() => {
-      document.querySelectorAll('.data-agg').forEach(el => el.textContent = '');
-    });
+  function toast(testo) {
+    var el = document.getElementById('toast');
+    el.textContent = testo;
+    el.classList.add('visibile');
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.remove('visibile'); }, 2600);
+  }
 
+  /* ---------- Tema ---------- */
+  var temaBtn = document.getElementById('tema-btn');
+  function aggiornaTemaBtn() {
+    temaBtn.textContent = document.documentElement.dataset.tema === 'scuro' ? '☀' : '☾';
+  }
+  temaBtn.addEventListener('click', function () {
+    var scuro = document.documentElement.dataset.tema !== 'scuro';
+    if (scuro) document.documentElement.dataset.tema = 'scuro';
+    else delete document.documentElement.dataset.tema;
+    try { localStorage.setItem('tema', scuro ? 'scuro' : 'chiaro'); } catch (e) {}
+    aggiornaTemaBtn();
+  });
+  aggiornaTemaBtn();
+
+  /* ---------- Vista grande / miniature ---------- */
+  var vistaBtn = document.getElementById('vista-btn');
+  function impostaVista(mini) {
+    document.body.classList.toggle('miniature', mini);
+    vistaBtn.textContent = mini ? '▤ Grande' : '▦ Miniature';
+    try { localStorage.setItem('vista', mini ? 'miniature' : 'grande'); } catch (e) {}
+  }
+  var vistaSalvata = null;
+  try { vistaSalvata = localStorage.getItem('vista'); } catch (e) {}
+  impostaVista(vistaSalvata === 'miniature');
+  vistaBtn.addEventListener('click', function () {
+    impostaVista(!document.body.classList.contains('miniature'));
+  });
+
+  /* ---------- Preferiti (chiave storica "preferiti") ---------- */
   function leggiPreferiti() {
     try { return JSON.parse(localStorage.getItem('preferiti') || '[]'); }
-    catch(e) { return []; }
+    catch (e) { return []; }
   }
   function salvaPreferiti(lista) {
-    localStorage.setItem('preferiti', JSON.stringify(lista));
+    try { localStorage.setItem('preferiti', JSON.stringify(lista)); } catch (e) {}
   }
   function riordina() {
-    const preferiti = leggiPreferiti();
-    const grid = document.getElementById('grid');
-    const card = Array.from(grid.children);
-    card.sort((a, b) => {
-      const pa = preferiti.indexOf(a.dataset.chiave);
-      const pb = preferiti.indexOf(b.dataset.chiave);
-      const va = pa === -1 ? 999 : pa;
-      const vb = pb === -1 ? 999 : pb;
-      return va - vb;
-    });
-    card.forEach(c => grid.appendChild(c));
+    var preferiti = leggiPreferiti();
+    carte.slice().sort(function (a, b) {
+      var pa = preferiti.indexOf(a.dataset.chiave);
+      var pb = preferiti.indexOf(b.dataset.chiave);
+      return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
+    }).forEach(function (c) { grid.appendChild(c); });
   }
   function aggiornaStelle() {
-    const preferiti = leggiPreferiti();
-    document.querySelectorAll('.card').forEach(c => {
-      const btn = c.querySelector('.stella');
-      btn.classList.toggle('attiva', preferiti.includes(c.dataset.chiave));
+    var preferiti = leggiPreferiti();
+    carte.forEach(function (c) {
+      c.querySelector('.stella').classList.toggle(
+        'attiva', preferiti.indexOf(c.dataset.chiave) !== -1);
     });
   }
-  function toggleFavorito(chiave, btn) {
-    let preferiti = leggiPreferiti();
-    if (preferiti.includes(chiave)) {
-      preferiti = preferiti.filter(p => p !== chiave);
-    } else {
-      preferiti.push(chiave);
-    }
-    salvaPreferiti(preferiti);
-    aggiornaStelle();
-    riordina();
-  }
 
-  // --- Filtri e ricerca ---
+  /* ---------- Filtri, ricerca, contatore, vuoto ---------- */
   function aggiorna() {
-    const categoriaAttiva = document.querySelector('.filtro.attivo').dataset.categoria;
-    const testoRicerca = document.getElementById('ricerca').value.toLowerCase();
-    let visibili = 0;
-    let totali = 0;
-
-    document.querySelectorAll('.card').forEach(c => {
-      totali++;
-      const categoria = c.dataset.categoria;
-      const nome = c.dataset.nome.toLowerCase();
-      const passaCategoria = categoriaAttiva === 'tutti' || categoria === categoriaAttiva;
-      const passaRicerca = nome.includes(testoRicerca);
-
-      if (passaCategoria && passaRicerca) {
-        c.classList.remove('nascosto');
-        visibili++;
-      } else {
-        c.classList.add('nascosto');
-      }
+    var attiva = document.querySelector('.filtro.attivo').dataset.categoria;
+    var testo = document.getElementById('ricerca').value.trim().toLowerCase();
+    var preferiti = leggiPreferiti();
+    var visibili = 0;
+    carte.forEach(function (c) {
+      var categorie = c.dataset.categorie.split(' ');
+      var passaCategoria =
+        attiva === 'tutti' ||
+        (attiva === 'preferiti'
+          ? preferiti.indexOf(c.dataset.chiave) !== -1
+          : categorie.indexOf(attiva) !== -1);
+      var passaRicerca = c.dataset.nome.toLowerCase().indexOf(testo) !== -1;
+      var mostra = passaCategoria && passaRicerca;
+      c.classList.toggle('nascosto', !mostra);
+      if (mostra) visibili++;
     });
-
-    document.getElementById('contatore').textContent = `${visibili}/${totali} prime pagine disponibili`;
+    document.getElementById('contatore').textContent =
+      visibili + '/' + carte.length + ' prime pagine';
+    document.getElementById('vuoto').style.display = visibili === 0 ? 'block' : 'none';
   }
-
-  document.querySelectorAll('.filtro').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.filtro').forEach(b => b.classList.remove('attivo'));
+  document.querySelectorAll('.filtro').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.filtro').forEach(function (b) { b.classList.remove('attivo'); });
       btn.classList.add('attivo');
       aggiorna();
     });
   });
-
   document.getElementById('ricerca').addEventListener('input', aggiorna);
+  document.getElementById('mostra-tutti').addEventListener('click', function () {
+    document.getElementById('ricerca').value = '';
+    document.querySelectorAll('.filtro').forEach(function (b) {
+      b.classList.toggle('attivo', b.dataset.categoria === 'tutti');
+    });
+    aggiorna();
+  });
+
+  /* ---------- Immagini e date ---------- */
+  function urlImmagine(chiave) {
+    return '/img/' + chiave + (dataArchivio ? '?data=' + dataArchivio : '');
+  }
+  function caricaImmagini() {
+    carte.forEach(function (c) {
+      var img = c.querySelector('img.prima-pagina');
+      var mancante = c.querySelector('.mancante');
+      var scheletro = c.querySelector('.scheletro');
+      img.classList.remove('caricata');
+      mancante.style.display = 'none';
+      scheletro.style.display = 'block';
+      img.onload = function () {
+        img.classList.add('caricata');
+        scheletro.style.display = 'none';
+      };
+      img.onerror = function () {
+        scheletro.style.display = 'none';
+        mancante.style.display = 'flex';
+        mancante.textContent = dataArchivio
+          ? 'Edizione non in archivio per questa data.'
+          : 'Prima pagina non disponibile in questo momento.';
+      };
+      img.src = urlImmagine(c.dataset.chiave);
+    });
+  }
+  function aggiornaDate() {
+    carte.forEach(function (c) {
+      var el = c.querySelector('.data');
+      if (dataArchivio) {
+        el.textContent = 'Edizione in archivio: ' + dataArchivio.split('-').reverse().join('/');
+        return;
+      }
+      var d = datiPerChiave[c.dataset.chiave];
+      el.textContent = d && d.data_edizione_lunga
+        ? 'Edizione di ' + d.data_edizione_lunga
+        : 'Data dell\'edizione non disponibile';
+    });
+  }
+
+  fetch('/api/dati')
+    .then(function (r) { return r.json(); })
+    .then(function (dati) {
+      dati.giornali.forEach(function (g) { datiPerChiave[g.chiave] = g; });
+      var edizione = document.getElementById('edizione');
+      if (dati.data_principale_lunga) {
+        edizione.innerHTML = dati.di_oggi
+          ? 'Edizioni di <strong>oggi, ' + dati.data_principale_lunga + '</strong>'
+          : 'Ultime edizioni disponibili: <strong>' + dati.data_principale_lunga + '</strong>' +
+            (dati.data_minima && dati.data_minima !== dati.data_principale
+              ? ' e precedenti, fino al ' + dati.data_minima_lunga : '');
+      } else {
+        edizione.textContent = 'Date delle edizioni non disponibili in questo momento.';
+      }
+      if (dati.data_principale && !dati.di_oggi) {
+        document.getElementById('avviso').style.display = 'block';
+        document.getElementById('avviso-testo').textContent = dati.quante_di_oggi > 0
+          ? 'Oggi, ' + dati.oggi_lunga + ', sono già uscite ' + dati.quante_di_oggi +
+            ' edizioni su ' + dati.quante_con_data + ': le altre qui sotto sono ancora ' +
+            'le ultime disponibili, con la loro data scritta sotto ogni testata.'
+          : 'Oggi, ' + dati.oggi_lunga + ', le edizioni nuove non sono ancora uscite ' +
+            'o i quotidiani non sono in edicola: qui sotto trovi le ultime disponibili, ' +
+            'del ' + dati.data_principale_lunga + '.';
+      }
+      document.getElementById('aggiornamento').textContent = dati.ultima_verifica
+        ? 'Ultima verifica delle fonti: ' + dati.ultima_verifica + '.'
+        : '';
+      var select = document.getElementById('archivio');
+      (dati.archivio || []).forEach(function (voce) {
+        if (voce.data === dati.data_principale) return; // è già "ultime disponibili"
+        var opt = document.createElement('option');
+        opt.value = voce.data;
+        opt.textContent = 'Archivio: ' + voce.data_lunga;
+        select.appendChild(opt);
+      });
+      aggiornaDate();
+    })
+    .catch(function () {
+      document.getElementById('edizione').textContent =
+        'Non riesco a verificare le date delle edizioni in questo momento.';
+      aggiornaDate();
+    });
+
+  document.getElementById('archivio').addEventListener('change', function (e) {
+    dataArchivio = e.target.value;
+    caricaImmagini();
+    aggiornaDate();
+    if (dataArchivio) toast('Stai guardando l\'archivio del ' +
+      dataArchivio.split('-').reverse().join('/'));
+  });
+
+  /* ---------- Condivisione ---------- */
+  function condividi(carta) {
+    var nome = carta.dataset.nome;
+    var d = datiPerChiave[carta.dataset.chiave];
+    var quando = dataArchivio
+      ? 'del ' + dataArchivio.split('-').reverse().join('/')
+      : (d && d.data_edizione_lunga ? 'di ' + d.data_edizione_lunga : '');
+    var testo = 'Prima pagina ' + nome + (quando ? ' ' + quando : '');
+    var url = window.location.origin + urlImmagine(carta.dataset.chiave);
+    if (navigator.share) {
+      navigator.share({ title: testo, text: testo, url: url }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(
+        function () { toast('Link copiato: ' + testo); },
+        function () { toast(url); });
+    } else {
+      toast(url);
+    }
+  }
+
+  /* ---------- Ingrandimento ---------- */
+  var lightbox = document.getElementById('lightbox');
+  var palco = document.getElementById('lb-palco');
+  var lbImg = document.getElementById('lb-img');
+  var lbIndice = 0, scala = 1, tx = 0, ty = 0;
+
+  function carteVisibili() {
+    return carte.filter(function (c) { return !c.classList.contains('nascosto'); });
+  }
+  function applicaTrasformazione() {
+    lbImg.style.transform =
+      'translate(-50%, -50%) translate(' + tx + 'px, ' + ty + 'px) scale(' + scala + ')';
+  }
+  function azzeraZoom() { scala = 1; tx = 0; ty = 0; applicaTrasformazione(); }
+  function mostraInLightbox(indice) {
+    var visibili = carteVisibili();
+    if (!visibili.length) return;
+    lbIndice = (indice + visibili.length) % visibili.length;
+    var carta = visibili[lbIndice];
+    document.getElementById('lb-nome').textContent = carta.dataset.nome;
+    document.getElementById('lb-quando').textContent =
+      carta.querySelector('.data').textContent;
+    lbImg.alt = 'Prima pagina ' + carta.dataset.nome;
+    lbImg.src = urlImmagine(carta.dataset.chiave);
+    azzeraZoom();
+  }
+  function apriLightbox(carta) {
+    var visibili = carteVisibili();
+    lightbox.classList.add('aperta');
+    document.body.style.overflow = 'hidden';
+    mostraInLightbox(Math.max(0, visibili.indexOf(carta)));
+  }
+  function chiudiLightbox() {
+    lightbox.classList.remove('aperta');
+    document.body.style.overflow = '';
+  }
+  document.getElementById('lb-chiudi').addEventListener('click', chiudiLightbox);
+  document.getElementById('lb-prec').addEventListener('click', function () { mostraInLightbox(lbIndice - 1); });
+  document.getElementById('lb-succ').addEventListener('click', function () { mostraInLightbox(lbIndice + 1); });
+  document.getElementById('lb-piu').addEventListener('click', function () {
+    scala = Math.min(4, scala * 1.4); applicaTrasformazione();
+  });
+  document.getElementById('lb-meno').addEventListener('click', function () {
+    scala = Math.max(1, scala / 1.4);
+    if (scala === 1) { tx = 0; ty = 0; }
+    applicaTrasformazione();
+  });
+  document.getElementById('lb-condividi').addEventListener('click', function () {
+    var visibili = carteVisibili();
+    if (visibili[lbIndice]) condividi(visibili[lbIndice]);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!lightbox.classList.contains('aperta')) return;
+    if (e.key === 'Escape') chiudiLightbox();
+    if (e.key === 'ArrowLeft') mostraInLightbox(lbIndice - 1);
+    if (e.key === 'ArrowRight') mostraInLightbox(lbIndice + 1);
+  });
+
+  // Doppio tocco per zoom, trascina da ingrandita, pizzico, swipe da intera.
+  var puntatori = {}, inizioX = 0, inizioY = 0, inizioTx = 0, inizioTy = 0;
+  var distanzaInizio = 0, scalaInizio = 1, ultimoTocco = 0, spostato = false;
+  palco.addEventListener('pointerdown', function (e) {
+    if (e.target.classList.contains('lb-freccia')) return;
+    puntatori[e.pointerId] = { x: e.clientX, y: e.clientY };
+    palco.setPointerCapture(e.pointerId);
+    inizioX = e.clientX; inizioY = e.clientY; inizioTx = tx; inizioTy = ty;
+    spostato = false;
+    var ids = Object.keys(puntatori);
+    if (ids.length === 2) {
+      var a = puntatori[ids[0]], b = puntatori[ids[1]];
+      distanzaInizio = Math.hypot(a.x - b.x, a.y - b.y);
+      scalaInizio = scala;
+    }
+  });
+  palco.addEventListener('pointermove', function (e) {
+    if (!puntatori[e.pointerId]) return;
+    puntatori[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(puntatori);
+    if (ids.length === 2 && distanzaInizio > 0) {
+      var a = puntatori[ids[0]], b = puntatori[ids[1]];
+      var d = Math.hypot(a.x - b.x, a.y - b.y);
+      scala = Math.max(1, Math.min(4, scalaInizio * d / distanzaInizio));
+      if (scala === 1) { tx = 0; ty = 0; }
+      spostato = true;
+      applicaTrasformazione();
+    } else if (ids.length === 1 && scala > 1) {
+      tx = inizioTx + (e.clientX - inizioX);
+      ty = inizioTy + (e.clientY - inizioY);
+      if (Math.abs(e.clientX - inizioX) + Math.abs(e.clientY - inizioY) > 6) spostato = true;
+      applicaTrasformazione();
+    }
+  });
+  function finePuntatore(e) {
+    var eraUno = Object.keys(puntatori).length === 1;
+    delete puntatori[e.pointerId];
+    if (!eraUno) return;
+    var dx = e.clientX - inizioX, dy = e.clientY - inizioY;
+    if (scala === 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      mostraInLightbox(lbIndice + (dx < 0 ? 1 : -1));
+      return;
+    }
+    if (!spostato && Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      var ora = Date.now();
+      if (ora - ultimoTocco < 320) {
+        if (scala > 1) azzeraZoom();
+        else { scala = 2.2; applicaTrasformazione(); }
+        ultimoTocco = 0;
+      } else {
+        ultimoTocco = ora;
+      }
+    }
+  }
+  palco.addEventListener('pointerup', finePuntatore);
+  palco.addEventListener('pointercancel', finePuntatore);
+  palco.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    scala = Math.max(1, Math.min(4, scala * (e.deltaY < 0 ? 1.15 : 0.87)));
+    if (scala === 1) { tx = 0; ty = 0; }
+    applicaTrasformazione();
+  }, { passive: false });
+
+  /* ---------- Azioni sulle schede ---------- */
+  carte.forEach(function (carta) {
+    carta.querySelector('.stella').addEventListener('click', function () {
+      var chiave = carta.dataset.chiave;
+      var preferiti = leggiPreferiti();
+      if (preferiti.indexOf(chiave) !== -1) {
+        preferiti = preferiti.filter(function (p) { return p !== chiave; });
+      } else {
+        preferiti.push(chiave);
+      }
+      salvaPreferiti(preferiti);
+      aggiornaStelle();
+      riordina();
+      aggiorna();
+    });
+    carta.querySelector('.condividi').addEventListener('click', function () { condividi(carta); });
+    carta.querySelector('.contenitore-immagine').addEventListener('click', function () {
+      apriLightbox(carta);
+    });
+  });
 
   riordina();
   aggiornaStelle();
   aggiorna();
+  caricaImmagini();
+})();
 </script>
 </body>
 </html>
