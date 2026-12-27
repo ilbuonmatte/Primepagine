@@ -51,9 +51,14 @@
   }
   .folio .folio-data { text-align: left; }
   .folio .folio-testate { text-align: right; white-space: nowrap; }
-  header img {
-    width: 40px; height: 40px; border-radius: 10px; background: #fff;
+  header img.conte {
+    width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+    border: 2px solid var(--bordo); background: var(--scheda);
     box-shadow: 0 2px 6px rgba(0,0,0,.25); margin-top: 8px;
+  }
+  .saluto {
+    margin-top: 7px; font-size: 14.5px; font-style: italic;
+    color: var(--grigio-testo);
   }
   h1 { font-family: 'Playfair Display', Georgia, serif; font-weight: 900; font-size: 36px; margin: 2px 0 0; line-height: 1.05; }
   .sottotitolo { color: var(--rosso); font-style: italic; font-size: 14.5px; margin-top: 2px; }
@@ -133,6 +138,19 @@
     padding: 20px; color: var(--grigio-testo); font-style: italic;
   }
   .data { text-align: center; padding: 9px; font-size: 13px; color: var(--grigio-testo); font-style: italic; border-top: 1px solid var(--bordo); }
+  /* Badge del direttore, solo sulla scheda Matteo Times */
+  .badge-conte {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 7px 10px 0; font-size: 13px; font-style: italic;
+    color: var(--grigio-testo);
+  }
+  .badge-conte img {
+    width: 24px; height: 24px; border-radius: 50%; object-fit: cover; display: block;
+    border: 1px solid var(--bordo);
+  }
+  body.miniature .badge-conte { padding-top: 5px; }
+  body.miniature .badge-conte .badge-testo { display: none; }
+  body.miniature .badge-conte img { width: 20px; height: 20px; }
   /* Vista miniature */
   body.miniature .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   body.miniature .card { width: auto; }
@@ -143,7 +161,7 @@
   @media (min-width: 760px) {
     body.miniature .grid { grid-template-columns: repeat(4, 1fr); }
     h1 { font-size: 52px; }
-    header img { width: 48px; height: 48px; }
+    header img.conte { width: 64px; height: 64px; }
   }
   .vuoto { display: none; text-align: center; padding: 44px 16px; color: var(--grigio-testo); }
   .vuoto button {
@@ -154,6 +172,14 @@
   footer {
     max-width: 1100px; margin: 0 auto; padding: 6px 16px 30px;
     font-size: 13px; color: var(--grigio-testo); text-align: center;
+  }
+  footer .firma {
+    display: block; width: 150px; max-width: 60vw; height: auto;
+    margin: 10px auto 2px;
+  }
+  /* Firma blu notte: in tema scuro le diamo un fondo crema tenue */
+  html[data-tema="scuro"] footer .firma {
+    background: #f4efe4; border-radius: 10px; padding: 6px 14px;
   }
   /* Ingrandimento */
   .lightbox {
@@ -199,10 +225,12 @@
     <span class="folio-data" id="folio-data"></span>
     <span class="folio-testate" id="folio-testate"></span>
   </div>
-  <img src="/static/logo.png" alt="Logo Prime Pagine">
+  <img class="conte" src="https://matteo-times.pages.dev/img/conte-brioche.jpg"
+       alt="Conte Brioche" onerror="this.style.display='none'">
   <h1>Prime Pagine</h1>
   <div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
   <div class="sezioni">Nazionale • Economia • Sport • Regionale</div>
+  <div class="saluto" id="saluto"></div>
 </header>
 
 <div class="edizione" id="edizione">Caricamento delle edizioni…</div>
@@ -241,6 +269,13 @@
         <img class="prima-pagina" src="/img/{{ g.chiave }}" alt="Prima pagina {{ g.nome }}" loading="lazy">
         <div class="mancante">Prima pagina non disponibile in questo momento.</div>
       </div>
+      {% if g.chiave == 'matteotimes' %}
+      <div class="badge-conte" id="badge-conte">
+        <img src="https://matteo-times.pages.dev/img/conte-brioche.jpg" alt=""
+             onerror="document.getElementById('badge-conte').style.display='none'">
+        <span class="badge-testo">diretto da Conte Brioche</span>
+      </div>
+      {% endif %}
       <div class="data">Verifica in corso…</div>
     </article>
     {% endfor %}
@@ -254,6 +289,8 @@
 <footer>
   <div id="nota-edizioni"></div>
   <div id="aggiornamento"></div>
+  <img class="firma" src="https://matteo-times.pages.dev/img/firma-conte-brioche.png"
+       alt="Firma di Conte Brioche" loading="lazy" onerror="this.style.display='none'">
 </footer>
 
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Prima pagina ingrandita">
@@ -292,6 +329,24 @@
     document.getElementById('folio-data').textContent =
       oggi.charAt(0).toUpperCase() + oggi.slice(1);
     document.getElementById('folio-testate').textContent = carte.length + ' testate';
+
+    /* Riga del Conte: saluto secondo ora e giorno, fuso Europe/Rome */
+    var parti = {};
+    new Intl.DateTimeFormat('it-IT', {
+      weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric',
+      hourCycle: 'h23', timeZone: 'Europe/Rome'
+    }).formatToParts(new Date()).forEach(function (p) { parti[p.type] = p.value; });
+    var ora = parseInt(parti.hour, 10);
+    var saluto = ora >= 5 && ora < 12 ? 'Buongiorno'
+      : ora >= 12 && ora < 18 ? 'Buon pomeriggio' : 'Buonasera';
+    var testo = saluto + ', ecco le prime pagine di ' +
+      parti.weekday + ' ' + parti.day + ' ' + parti.month + '.';
+    if (parti.weekday === 'domenica') {
+      testo = saluto + ', ecco le prime pagine di domenica ' +
+        parti.day + ' ' + parti.month +
+        '. Il Matteo Times oggi riposa: ci ritroviamo domani mattina.';
+    }
+    document.getElementById('saluto').textContent = testo;
   })();
 
   function toast(testo) {
