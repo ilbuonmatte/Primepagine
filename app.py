@@ -11,6 +11,9 @@ Note oneste sulle fonti, verificate il 26 dicembre 2026:
   risponde 410 e non e' raggiungibile dal server.
 - Mostriamo solo le ultime edizioni disponibili dalla fonte, con la
   loro vera data sotto ogni testata.
+- In prima posizione il Matteo Times: ultima edizione e miniatura
+  (prima pagina intera) da matteo-times.pages.dev/dati.js, data vera
+  dallo slug dell'edizione.
 """
 
 import re
@@ -38,6 +41,7 @@ TIMEOUT = (5, 15)
 
 # chiave, nome, pagina fonte, categorie (multiple: il filtro le usa tutte)
 TESTATE = [
+    ("matteotimes", "Matteo Times", "https://matteo-times.pages.dev/dati.js", ("nazionale",)),
     ("libero", "Libero", "https://www.giornalone.it/prima-pagina-libero/", ("nazionale",)),
     ("laverita", "La Verità", "https://www.giornalone.it/prima-pagina-la-verita/", ("nazionale",)),
     ("repubblica", "La Repubblica", "https://www.giornalone.it/prima-pagina-la-repubblica/", ("nazionale",)),
@@ -57,6 +61,30 @@ TESTATE = [
     ("corrieremezzo", "Corriere del Mezzogiorno (Puglia)", "https://www.giornalone.it/prima-pagina-corriere-del-mezzogiorno-puglia/", ("regionale",)),
 ]
 PER_CHIAVE = {t[0]: t for t in TESTATE}
+
+# Siti ufficiali, verificati il 27 dicembre 2026 dai collegamenti
+# "sito ufficiale" sulle pagine fonte (Corriere del Mezzogiorno Puglia:
+# bari.corriere.it, edizione locale ufficiale).
+SITI_UFFICIALI = {
+    "matteotimes": "https://matteo-times.pages.dev/",
+    "libero": "https://www.liberoquotidiano.it",
+    "laverita": "https://www.laverita.info",
+    "repubblica": "https://www.repubblica.it",
+    "corriere": "https://www.corriere.it",
+    "ilgiornale": "https://www.ilgiornale.it",
+    "manifesto": "https://www.ilmanifesto.it",
+    "avvenire": "https://www.avvenire.it",
+    "fattoquotidiano": "https://www.ilfattoquotidiano.it",
+    "stampa": "https://www.lastampa.it",
+    "domani": "https://www.editorialedomani.it",
+    "sole24ore": "https://www.ilsole24ore.com",
+    "gazzettasport": "https://www.gazzetta.it",
+    "corrieresport": "https://www.corrieredellosport.it",
+    "tuttosport": "https://www.tuttosport.com",
+    "quotidianolecce": "https://www.quotidianodipuglia.it",
+    "gazzettamezzogiorno": "https://www.lagazzettadelmezzogiorno.it",
+    "corrieremezzo": "https://bari.corriere.it",
+}
 
 MESI = {
     "gennaio": 1, "febbraio": 2, "marzo": 3, "aprile": 4, "maggio": 5,
@@ -122,9 +150,38 @@ def _url_immagine(html: str, pagina_url: str):
     raise ValueError("Immagine non trovata nella pagina fonte")
 
 
+def _scarica_matteo_times(pagina_url: str):
+    """Ultima edizione del Matteo Times da dati.js: prima voce dell'elenco."""
+    sessione = requests.Session()
+    r = sessione.get(pagina_url, headers=HEADERS, timeout=TIMEOUT)
+    r.raise_for_status()
+    # Prima voce EDIZIONI: numero, slug (data vera) e miniatura.
+    m = re.search(
+        r'numero:\s*"([^"]+)".*?slug:\s*"(\d{4})-(\d{2})-(\d{2})".*?'
+        r'miniatura:\s*"([^"]+)"',
+        r.text, re.DOTALL,
+    )
+    if not m:
+        raise ValueError("Ultima edizione non trovata in dati.js")
+    numero, anno, mese, giorno, miniatura = m.groups()
+    resp = sessione.get(urljoin(pagina_url, miniatura), headers=HEADERS, timeout=TIMEOUT)
+    resp.raise_for_status()
+    if not resp.headers.get("Content-Type", "").startswith("image/"):
+        raise ValueError("La miniatura non e' un'immagine")
+    return {
+        "bytes": resp.content,
+        "content_type": resp.headers.get("Content-Type", "image/jpeg"),
+        "data_edizione": date(int(anno), int(mese), int(giorno)),
+        "numero": numero,
+        "ts": time.time(),
+    }
+
+
 def _scarica(chiave: str):
     """Scarica pagina fonte + immagine di una testata. Solleva in caso di errore."""
     _, _, pagina_url, _ = PER_CHIAVE[chiave]
+    if chiave == "matteotimes":
+        return _scarica_matteo_times(pagina_url)
     sessione = requests.Session()
     r = sessione.get(pagina_url, headers=HEADERS, timeout=TIMEOUT)
     r.raise_for_status()
@@ -186,7 +243,8 @@ def tutte_le_edizioni():
 @app.route("/")
 def home():
     giornali = [
-        {"chiave": c, "nome": n, "categorie": " ".join(cat)}
+        {"chiave": c, "nome": n, "categorie": " ".join(cat),
+         "sito": SITI_UFFICIALI.get(c)}
         for c, n, _, cat in TESTATE
     ]
     return render_template("index.html", giornali=giornali)
@@ -210,6 +268,7 @@ def api_dati():
             "disponibile": voce is not None,
             "data_edizione": data_ed.isoformat() if data_ed else None,
             "data_edizione_lunga": data_lunga(data_ed) if data_ed else None,
+            "numero": voce.get("numero") if voce else None,
             "img": f"/img/{chiave}",
         })
     data_principale = max(date_presenti) if date_presenti else None

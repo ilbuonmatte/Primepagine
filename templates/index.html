@@ -108,15 +108,16 @@
   }
   .card.nascosto { display: none; }
   .card h2 {
-    margin: 0; padding: 12px 84px 12px 14px; background: var(--barra); color: var(--barra-testo);
+    margin: 0; padding: 12px 118px 12px 14px; background: var(--barra); color: var(--barra-testo);
     font-family: 'Playfair Display', Georgia, serif; font-weight: 700; font-size: 19px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .azioni { position: absolute; top: 6px; right: 8px; z-index: 3; display: flex; gap: 2px; }
-  .azioni button {
+  .azioni button, .azioni a {
     background: none; border: none; cursor: pointer; color: #a49c88;
-    font-size: 21px; line-height: 1; padding: 7px 6px;
+    font-size: 21px; line-height: 1; padding: 7px 6px; text-decoration: none;
   }
+  .azioni a.sito { font-size: 18px; padding-top: 9px; }
   .azioni .stella.attiva { color: #d4a017; }
   .contenitore-immagine { position: relative; background: var(--carta-scura); aspect-ratio: 3 / 4; cursor: zoom-in; }
   .scheletro { position: absolute; inset: 0; background: linear-gradient(100deg, var(--carta-scura) 30%, var(--carta) 50%, var(--carta-scura) 70%); background-size: 200% 100%; animation: scorrimento 1.4s ease-in-out infinite; }
@@ -135,8 +136,9 @@
   /* Vista miniature */
   body.miniature .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   body.miniature .card { width: auto; }
-  body.miniature .card h2 { font-size: 14px; padding: 8px 58px 8px 9px; }
-  body.miniature .azioni button { font-size: 16px; padding: 5px 3px; }
+  body.miniature .card h2 { font-size: 14px; padding: 8px 84px 8px 9px; }
+  body.miniature .azioni button, body.miniature .azioni a { font-size: 16px; padding: 5px 3px; }
+  body.miniature .azioni a.sito { font-size: 14px; padding-top: 6px; }
   body.miniature .data { font-size: 11px; padding: 6px 4px; }
   @media (min-width: 760px) {
     body.miniature .grid { grid-template-columns: repeat(4, 1fr); }
@@ -165,9 +167,10 @@
   .lb-titolo { flex: 1; min-width: 0; }
   .lb-titolo .nome { font-family: 'Playfair Display', Georgia, serif; font-weight: 700; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lb-titolo .quando { font-size: 13px; color: #c9c0a8; font-style: italic; }
-  .lb-barra button {
+  .lb-barra button, .lb-barra a {
     background: rgba(255,255,255,.1); color: #f4efe4; border: 1px solid rgba(255,255,255,.35);
     border-radius: 999px; min-width: 42px; height: 42px; font-size: 18px; cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
   }
   .lb-palco { flex: 1; overflow: hidden; position: relative; touch-action: none; }
   .lb-palco img {
@@ -226,8 +229,9 @@
 <main>
   <div class="grid" id="grid">
     {% for g in giornali %}
-    <article class="card" data-chiave="{{ g.chiave }}" data-nome="{{ g.nome }}" data-categorie="{{ g.categorie }}">
+    <article class="card" data-chiave="{{ g.chiave }}" data-nome="{{ g.nome }}" data-categorie="{{ g.categorie }}" data-sito="{{ g.sito }}">
       <div class="azioni">
+        <a class="sito" href="{{ g.sito }}" target="_blank" rel="noopener" title="Sito ufficiale di {{ g.nome }}" aria-label="Sito ufficiale di {{ g.nome }}">🌐</a>
         <button class="condividi" title="Condividi questa prima pagina" aria-label="Condividi {{ g.nome }}">↗</button>
         <button class="stella" title="Preferito" aria-label="Segna {{ g.nome }} come preferito">★</button>
       </div>
@@ -260,6 +264,7 @@
     </div>
     <button id="lb-meno" title="Riduci" aria-label="Riduci">−</button>
     <button id="lb-piu" title="Ingrandisci" aria-label="Ingrandisci">+</button>
+    <a id="lb-sito" href="#" target="_blank" rel="noopener" title="Sito ufficiale" aria-label="Sito ufficiale">🌐</a>
     <button id="lb-condividi" title="Condividi" aria-label="Condividi">↗</button>
     <button id="lb-chiudi" title="Chiudi" aria-label="Chiudi">✕</button>
   </div>
@@ -416,7 +421,7 @@
       var el = c.querySelector('.data');
       var d = datiPerChiave[c.dataset.chiave];
       el.textContent = d && d.data_edizione_lunga
-        ? 'Edizione di ' + d.data_edizione_lunga
+        ? (d.numero ? d.numero + ' • ' : '') + 'Edizione di ' + d.data_edizione_lunga
         : 'Data dell\'edizione non disponibile';
     });
   }
@@ -493,6 +498,10 @@
     document.getElementById('lb-nome').textContent = carta.dataset.nome;
     document.getElementById('lb-quando').textContent =
       carta.querySelector('.data').textContent;
+    var lbSito = document.getElementById('lb-sito');
+    lbSito.href = carta.dataset.sito || '#';
+    lbSito.title = 'Sito ufficiale di ' + carta.dataset.nome;
+    lbSito.setAttribute('aria-label', 'Sito ufficiale di ' + carta.dataset.nome);
     lbImg.alt = 'Prima pagina ' + carta.dataset.nome;
     lbImg.src = urlImmagine(carta.dataset.chiave);
     azzeraZoom();
