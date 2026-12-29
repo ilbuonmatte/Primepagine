@@ -1,27 +1,49 @@
-"""PP - Prime Pagine: le prime pagine dei quotidiani, da giornalone.it.
+"""PP - Prime Pagine: le prime pagine dei quotidiani.
 
-Note oneste sulle fonti, verificate il 26 dicembre 2026:
-- La pagina di ogni testata dichiara la vera data dell'edizione
-  (alt="Prima Pagina <nome> GG/MM/AAAA"): usiamo quella, mai la data
-  di consultazione.
-- L'og:image e' quadrata 800x800 e taglia il fondo della pagina.
-  La stessa immagine in versione /t/...@2x.webp e' 600x800 e mostra
-  la pagina quasi intera, fondo compreso: usiamo quella.
-  L'immagine grande 1200px della pagina (/g/...-wmcover.webp)
-  risponde 410 e non e' raggiungibile dal server.
-- Mostriamo solo le ultime edizioni disponibili dalla fonte, con la
-  loro vera data sotto ogni testata.
+Note oneste sulle fonti, verificate il 29 dicembre 2026:
+- La data vera dell'edizione viene sempre da giornalone.it
+  (alt="Prima Pagina <nome> GG/MM/AAAA" sulla pagina di ogni testata),
+  mai dalla data di consultazione. Mostriamo solo le ultime edizioni
+  disponibili, con la loro vera data sotto ogni testata.
+- L'immagine giornalone /t/...@2x.webp e' 600x800 (rapporto 0,750):
+  la pagina vera ha rapporto 0,635-0,692, quindi il fondo e' tagliato
+  del 6-14% in quasi tutte le testate, e in retina si vede sfocata.
+  Nessuna variante giornalone e' meglio (/g/ risponde 410, @3x 404,
+  la share 800x800 taglia ancora di piu').
+- Per questo, dopo aver scaricato giornalone (data vera + immagine di
+  riserva), proviamo una fonte "upgrade" con la pagina intera e piu'
+  grande, usando la data giornalone per gli URL datati. L'upgrade si
+  accetta solo se validato: immagine vera, rapporto larghezza/altezza
+  <= 0,74 (pagina intera, fondo compreso), larghezza sufficiente e
+  data coerente dove verificabile (data nell'URL, oppure Last-Modified
+  dello stesso giorno o della sera prima per gli URL fissi). Se
+  l'upgrade fallisce o non passa la validazione, resta giornalone:
+  mai un'immagine di data non verificata.
+- Upgrade: Gazzetta dello Sport, Il Manifesto, Il Fatto Quotidiano e
+  La Stampa da URL datati delle testate; Corriere della Sera, Corriere
+  dello Sport e Tuttosport da URL fissi con controllo Last-Modified;
+  La Repubblica e Il Sole 24 Ore scoperti dalla pagina copertine di
+  gialloscuro.it (per il Sole la data e' nell'URL e deve coincidere;
+  per la Repubblica l'URL non porta data, quindi si accetta solo con
+  edizione di oggi/ieri e Last-Modified coerente: rischio residuo che
+  la copertina scoperta sia di un'edizione diversa se la fonte resta
+  indietro, mitigato da quei due controlli).
+- Restano su giornalone, senza alternativa verificata: Libero,
+  La Verita', Il Giornale, Avvenire, Domani e le tre pugliesi.
 - In prima posizione il Matteo Times: ultima edizione e miniatura
   (prima pagina intera) da matteo-times.pages.dev/dati.js, data vera
   dallo slug dell'edizione.
 """
 
 import hashlib
+import html as html_mod
 import re
+import struct
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
@@ -45,6 +67,18 @@ DURATA_CACHE = 10 * 60
 # Se un aggiornamento fallisce, si riprova dopo 2 minuti, non a ogni visita.
 RITARDO_RIPROVA = 2 * 60
 TIMEOUT = (5, 15)
+# Gli upgrade sono un miglioramento, mai un blocco: timeout brevi e in
+# caso di errore si tiene l'immagine giornalone gia' scaricata.
+TIMEOUT_UPGRADE = (3, 8)
+# Pagina intera: rapporto larghezza/altezza da quotidiano vero.
+RAPPORTO_MAX_INTERA = 0.74
+LARGHEZZA_MIN_UPGRADE = 650
+# Eccezione Corriere della Sera: intera ma 549px, comunque meglio dei
+# 600px col fondo tagliato di giornalone.
+LARGHEZZA_MIN_CORRIERE = 520
+# La pagina copertine di gialloscuro.it si scarica una volta sola e si
+# riusa per qualche minuto (serve a Repubblica e Sole 24 Ore).
+DURATA_CACHE_GIALLOSCURO = 5 * 60
 
 # chiave, nome, pagina fonte, categorie (multiple: il filtro le usa tutte)
 TESTATE = [
@@ -159,6 +193,215 @@ def _url_immagine(html: str, pagina_url: str):
     raise ValueError("Immagine non trovata nella pagina fonte")
 
 
+def _dimensioni_immagine(dati: bytes):
+    """(larghezza, altezza) dai byte di JPEG/PNG/WebP/GIF, o None.
+
+    Parser leggero sugli header, niente dipendenze nuove: ci serve
+    solo per validare che l'upgrade sia davvero la pagina intera.
+    """
+    try:
+        if dati[:8] == b"\x89PNG\r\n\x1a\n" and dati[12:16] == b"IHDR":
+            return struct.unpack(">II", dati[16:24])
+        if dati[:6] in (b"GIF87a", b"GIF89a"):
+            return struct.unpack("<HH", dati[6:10])
+        if dati[:4] == b"RIFF" and dati[8:12] == b"WEBP":
+            tipo = dati[12:16]
+            if tipo == b"VP8X":
+                larghezza = int.from_bytes(dati[24:27], "little") + 1
+                altezza = int.from_bytes(dati[27:30], "little") + 1
+                return larghezza, altezza
+            if tipo == b"VP8L":
+                bit = int.from_bytes(dati[21:25], "little")
+                return (bit & 0x3FFF) + 1, ((bit >> 14) & 0x3FFF) + 1
+            if tipo == b"VP8 ":
+                larghezza = struct.unpack("<H", dati[26:28])[0] & 0x3FFF
+                altezza = struct.unpack("<H", dati[28:30])[0] & 0x3FFF
+                return larghezza, altezza
+            return None
+        if dati[:2] == b"\xff\xd8":  # JPEG: cerca un marcatore SOF
+            i = 2
+            while i + 9 < len(dati):
+                if dati[i] != 0xFF:
+                    i += 1
+                    continue
+                marcatore = dati[i + 1]
+                if marcatore in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                                 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    altezza, larghezza = struct.unpack(">HH", dati[i + 5:i + 9])
+                    return larghezza, altezza
+                if marcatore in (0xD8, 0x01) or 0xD0 <= marcatore <= 0xD7:
+                    i += 2
+                    continue
+                lunghezza = struct.unpack(">H", dati[i + 2:i + 4])[0]
+                if lunghezza < 2:
+                    return None
+                i += 2 + lunghezza
+            return None
+    except Exception:
+        return None
+    return None
+
+
+def _data_last_modified(resp):
+    """Data (Europe/Rome) dell'header Last-Modified, o None."""
+    valore = resp.headers.get("Last-Modified")
+    if not valore:
+        return None
+    try:
+        momento = parsedate_to_datetime(valore)
+    except Exception:
+        return None
+    if momento is None:
+        return None
+    if momento.tzinfo is None:
+        momento = momento.replace(tzinfo=ZoneInfo("UTC"))
+    return momento.astimezone(FUSO).date()
+
+
+def _valida_upgrade(resp, larghezza_minima=LARGHEZZA_MIN_UPGRADE):
+    """True solo se e' un'immagine vera, pagina intera e abbastanza grande."""
+    if not resp.headers.get("Content-Type", "").startswith("image/"):
+        return False
+    dimensioni = _dimensioni_immagine(resp.content)
+    if not dimensioni:
+        return False
+    larghezza, altezza = dimensioni
+    if larghezza < larghezza_minima or altezza <= 0:
+        return False
+    return larghezza / altezza <= RAPPORTO_MAX_INTERA
+
+
+def _prova_url_upgrade(sessione, url, larghezza_minima=LARGHEZZA_MIN_UPGRADE,
+                       data_edizione=None, controllo_last_modified=False):
+    """Scarica e valida un upgrade; restituisce (bytes, content_type) o None."""
+    try:
+        resp = sessione.get(url, headers=HEADERS, timeout=TIMEOUT_UPGRADE)
+        resp.raise_for_status()
+    except Exception:
+        return None
+    if controllo_last_modified:
+        # URL fisso senza data: senza un Last-Modified dello stesso
+        # giorno o della sera prima non possiamo fidarci che sia
+        # l'edizione giusta, quindi si resta su giornalone.
+        modificata = _data_last_modified(resp)
+        if modificata is None or data_edizione is None:
+            return None
+        if modificata not in (data_edizione, data_edizione - timedelta(days=1)):
+            return None
+    if not _valida_upgrade(resp, larghezza_minima):
+        return None
+    content_type = resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+    return resp.content, content_type
+
+
+_cache_gialloscuro = {"ts": 0.0, "copertine": {}}
+_lock_gialloscuro = threading.Lock()
+
+
+def _copertine_gialloscuro(sessione):
+    """Mappa nome testata -> URL copertina da gialloscuro.it, con cache breve.
+
+    Una sola fetch riusata da Repubblica e Sole 24 Ore; se fallisce si
+    tiene la mappa vuota per la durata della cache, senza riprovare a
+    ogni testata.
+    """
+    with _lock_gialloscuro:
+        if time.time() - _cache_gialloscuro["ts"] < DURATA_CACHE_GIALLOSCURO:
+            return _cache_gialloscuro["copertine"]
+        copertine = {}
+        try:
+            r = sessione.get(
+                "https://www.gialloscuro.it/?gs_vista=copertine&gs_tipo=quotidiani",
+                headers=HEADERS, timeout=TIMEOUT_UPGRADE,
+            )
+            r.raise_for_status()
+            for tag in re.findall(r"<img[^>]+>", r.text, re.IGNORECASE):
+                alt = re.search(r'alt="Copertina di ([^"]+)"', tag)
+                src = re.search(r'\bsrc="([^"]+)"', tag)
+                if alt and src:
+                    copertine[alt.group(1).strip()] = html_mod.unescape(src.group(1))
+        except Exception:
+            copertine = {}
+        _cache_gialloscuro["ts"] = time.time()
+        _cache_gialloscuro["copertine"] = copertine
+        return copertine
+
+
+def _upgrade(chiave: str, data_edizione, sessione):
+    """Prova la fonte con pagina intera per questa testata.
+
+    Restituisce (bytes, content_type, nome_fonte) oppure None: in quel
+    caso resta l'immagine giornalone. La data e' sempre quella vera
+    dichiarata da giornalone; senza data non si prova nessun upgrade,
+    perche' non potremmo verificarne la coerenza.
+    """
+    if data_edizione is None:
+        return None
+    d = data_edizione
+    aaaa, mm, gg = d.strftime("%Y"), d.strftime("%m"), d.strftime("%d")
+    tentativi = []  # (url, larghezza minima, controllo Last-Modified, fonte)
+    if chiave == "gazzettasport":
+        tentativi.append((
+            f"https://images2.gazzettaobjects.it/images/primepagine/"
+            f"{aaaa}/{mm}{gg}/gazzettafc_nazionale_web-Big.jpg",
+            LARGHEZZA_MIN_UPGRADE, False, "gazzettaobjects"))
+    elif chiave == "manifesto":
+        mese = NOMI_MESI[d.month]
+        for giorno in dict.fromkeys((str(d.day), gg)):
+            tentativi.append((
+                f"https://ilmanifesto.it/cdn-cgi/image/format=auto,width=1400,"
+                f"quality=75/https://static.ilmanifesto.it/{aaaa}/{mm}/"
+                f"il_manifesto_del_{giorno}_{mese}_{aaaa}_cover.jpg",
+                LARGHEZZA_MIN_UPGRADE, False, "ilmanifesto"))
+    elif chiave == "fattoquotidiano":
+        ieri = d - timedelta(days=1)  # cartella del giorno prima, data nel nome
+        tentativi.append((
+            f"https://st.ilfattoquotidiano.it/wp-content/uploads/"
+            f"{ieri:%Y}/{ieri:%m}/{ieri:%d}/ilfatto{aaaa}{mm}{gg}-690x1017.jpg",
+            LARGHEZZA_MIN_UPGRADE, False, "ilfattoquotidiano"))
+    elif chiave == "stampa":
+        tentativi.append((
+            f"https://www.lastampa.it/edicola/api/cover.php?newspaper=LASTAMPA"
+            f"&edition=NAZIONALE&issue={aaaa}{mm}{gg}&width=990&height=1350",
+            LARGHEZZA_MIN_UPGRADE, False, "lastampa"))
+    elif chiave == "corriere":
+        tentativi.append((
+            "https://static2.rcsobjects.it/images/corrierefc_nazionale_web-Big.jpg",
+            LARGHEZZA_MIN_CORRIERE, True, "rcsobjects"))
+    elif chiave == "corrieresport":
+        tentativi.append((
+            f"https://cdn.corrieredellosport.it/next/img/edizioni/cds/"
+            f"prima-pagina-naz-810x1189.jpg?v={aaaa}{mm}{gg}",
+            LARGHEZZA_MIN_UPGRADE, True, "corrieredellosport"))
+    elif chiave == "tuttosport":
+        tentativi.append((
+            f"https://cdn.tuttosport.com/next/img/edizioni/ts/"
+            f"prima-pagina-naz-810x1189.jpg?v={aaaa}{mm}{gg}",
+            LARGHEZZA_MIN_UPGRADE, True, "tuttosport"))
+    elif chiave == "repubblica":
+        # L'URL scoperto non porta data: solo edizione di oggi/ieri e
+        # Last-Modified coerente (stesso giorno o sera prima).
+        if d not in (oggi_roma(), oggi_roma() - timedelta(days=1)):
+            return None
+        url = _copertine_gialloscuro(sessione).get("la Repubblica")
+        if url:
+            tentativi.append((url, LARGHEZZA_MIN_UPGRADE, True, "gialloscuro"))
+    elif chiave == "sole24ore":
+        url = _copertine_gialloscuro(sessione).get("Il Sole 24 Ore")
+        # La data deve essere nell'URL e coincidere con l'edizione vera.
+        m = re.search(r"/S24/(\d{4})(\d{2})(\d{2})/", url or "")
+        if url and m and date(int(m.group(1)), int(m.group(2)),
+                              int(m.group(3))) == d:
+            tentativi.append((url, LARGHEZZA_MIN_UPGRADE, False, "gialloscuro"))
+    for url, larghezza_minima, controllo_lm, fonte in tentativi:
+        esito = _prova_url_upgrade(
+            sessione, url, larghezza_minima=larghezza_minima,
+            data_edizione=d, controllo_last_modified=controllo_lm)
+        if esito:
+            return esito[0], esito[1], fonte
+    return None
+
+
 def _scarica_matteo_times(pagina_url: str):
     """Ultima edizione del Matteo Times da dati.js: prima voce dell'elenco."""
     sessione = requests.Session()
@@ -182,6 +425,7 @@ def _scarica_matteo_times(pagina_url: str):
         "content_type": resp.headers.get("Content-Type", "image/jpeg"),
         "data_edizione": date(int(anno), int(mese), int(giorno)),
         "numero": numero,
+        "fonte": "matteo-times",
         "ts": time.time(),
     }
 
@@ -205,12 +449,24 @@ def _scarica(chiave: str):
             resp.raise_for_status()
             if not resp.headers.get("Content-Type", "").startswith("image/"):
                 raise ValueError("La fonte non ha restituito un'immagine")
-            return {
+            voce = {
                 "bytes": resp.content,
-                "content_type": resp.headers.get("Content-Type", "image/webp"),
+                "content_type": resp.headers.get(
+                    "Content-Type", "image/webp").split(";")[0].strip(),
                 "data_edizione": data_edizione,
+                "fonte": "giornalone",
                 "ts": time.time(),
             }
+            # Upgrade pagina intera, se disponibile e validato: la
+            # data resta quella vera di giornalone, e in caso di
+            # qualsiasi problema resta l'immagine giornalone.
+            try:
+                esito = _upgrade(chiave, data_edizione, sessione)
+            except Exception:
+                esito = None
+            if esito:
+                voce["bytes"], voce["content_type"], voce["fonte"] = esito
+            return voce
         except Exception as e:  # prova la riserva, poi arrendersi per questa testata
             ultimo_errore = e
     raise ultimo_errore or ValueError("Immagine non scaricabile")
@@ -323,6 +579,7 @@ def api_dati():
             "data_edizione": data_ed.isoformat() if data_ed else None,
             "data_edizione_lunga": data_lunga(data_ed) if data_ed else None,
             "numero": voce.get("numero") if voce else None,
+            "fonte": voce.get("fonte") if voce else None,
             "img": f"/img/{chiave}" + (f"?v={data_ed.isoformat()}" if data_ed else ""),
         })
     data_principale = max(date_presenti) if date_presenti else None
