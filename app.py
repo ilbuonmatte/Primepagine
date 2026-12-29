@@ -35,6 +35,7 @@ Note oneste sulle fonti, verificate il 29 dicembre 2026:
   dallo slug dell'edizione.
 """
 
+import base64
 import hashlib
 import html as html_mod
 import re
@@ -49,6 +50,8 @@ from zoneinfo import ZoneInfo
 
 import requests
 from flask import Flask, Response, jsonify, render_template, request
+
+from logo_png import ICONE_PNG
 
 app = Flask(__name__)
 
@@ -571,6 +574,24 @@ def home():
     ]
     return render_template("index.html", giornali=giornali,
                            versione=oggi_roma().strftime("%Y%m%d"))
+
+
+@app.route("/icona-<int:dimensione>.png")
+def icona(dimensione):
+    """Icona app PNG del logo, incorporata in base64 in logo_png.py
+    perche la pubblicazione accetta solo file di testo."""
+    codificata = ICONE_PNG.get(dimensione)
+    if codificata is None:
+        return "Icona non trovata", 404
+    dati = base64.b64decode(codificata)
+    etag = hashlib.sha256(dati).hexdigest()[:16]
+    if request.headers.get("If-None-Match", "").strip('"') == etag:
+        risposta = Response(status=304)
+    else:
+        risposta = Response(dati, mimetype="image/png")
+    risposta.headers["Cache-Control"] = "public, max-age=86400, stale-while-revalidate=604800"
+    risposta.headers["ETag"] = f'"{etag}"'
+    return risposta
 
 
 @app.route("/api/dati")
