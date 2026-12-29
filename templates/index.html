@@ -7,30 +7,16 @@
 <link rel="icon" href="/static/logo.png" type="image/png">
 <link rel="apple-touch-icon" href="/static/logo.png">
 <link rel="manifest" href="/static/manifest.json">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#f4efe4">
+<meta name="color-scheme" content="light">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
-<script>
-  // Tema prima del disegno, per non lampeggiare: scelta salvata o sistema.
-  (function () {
-    var salvato = null;
-    try { salvato = localStorage.getItem('tema'); } catch (e) {}
-    var scuro = salvato ? salvato === 'scuro'
-      : window.matchMedia('(prefers-color-scheme: dark)').matches;
-    if (scuro) document.documentElement.dataset.tema = 'scuro';
-  })();
-</script>
 <style>
   :root {
     --carta: #f4efe4; --carta-scura: #e9e2d0; --scheda: #fffdf8;
     --inchiostro: #1a1a1a; --rosso: #7a1f1f; --grigio-testo: #5a5548;
     --bordo: #d8d0ba; --barra: #1a1a1a; --barra-testo: #f4efe4;
-  }
-  html[data-tema="scuro"] {
-    --carta: #171512; --carta-scura: #26221c; --scheda: #211e19;
-    --inchiostro: #efe8d8; --rosso: #d98a8a; --grigio-testo: #b3ab99;
-    --bordo: #453f33; --barra: #0d0c0a; --barra-testo: #f4efe4;
   }
   * { box-sizing: border-box; }
   body {
@@ -66,10 +52,6 @@
     margin-top: 8px; padding: 6px 0; font-size: 11.5px;
     letter-spacing: .18em; text-transform: uppercase; color: var(--grigio-testo);
     border-top: 3px double var(--bordo); border-bottom: 1px solid var(--bordo);
-  }
-  .tema-btn {
-    border: 2px solid var(--bordo); background: var(--scheda); color: var(--inchiostro);
-    border-radius: 8px; width: 42px; height: 42px; font-size: 18px; cursor: pointer; flex: none;
   }
   .edizione {
     max-width: 1100px; margin: 7px auto 0; padding: 0 16px;
@@ -186,10 +168,6 @@
     display: block; width: 150px; max-width: 60vw; height: auto;
     margin: 10px auto 2px;
   }
-  /* Firma blu notte: in tema scuro le diamo un fondo crema tenue */
-  html[data-tema="scuro"] footer .firma {
-    background: #f4efe4; border-radius: 10px; padding: 6px 14px;
-  }
   /* Ingrandimento */
   .lightbox {
     position: fixed; inset: 0; z-index: 50; background: #0a0907;
@@ -226,6 +204,13 @@
     border-radius: 999px; width: 44px; height: 44px; font-size: 22px; cursor: pointer;
   }
   #lb-prec { left: 8px; } #lb-succ { right: 8px; }
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 3px solid var(--rosso); outline-offset: 2px;
+  }
+  .card { transition: box-shadow .2s ease, transform .2s ease; }
+  @media (hover: hover) { .card:hover { box-shadow: 0 6px 18px rgba(0,0,0,.22); } }
+  .azioni button, .azioni a { min-height: 40px; }
+  .filtro, .vista-btn { min-height: 40px; }
   .toast {
     position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
     background: var(--inchiostro); color: var(--carta); padding: 10px 18px; border-radius: 999px;
@@ -257,7 +242,6 @@
     <div class="riga-ricerca">
       <input type="search" id="ricerca" placeholder="Cerca…" aria-label="Cerca un giornale">
       <button class="vista-btn" id="vista-btn" title="Vista grande o miniature">▦ Miniature</button>
-      <button class="tema-btn" id="tema-btn" title="Tema chiaro o scuro" aria-label="Tema chiaro o scuro">☾</button>
     </div>
     <div class="filtri" id="filtri">
       <button class="filtro attivo" data-categoria="tutti">Tutti</button>
@@ -267,7 +251,7 @@
       <button class="filtro" data-categoria="sport">⚽ Sport</button>
       <button class="filtro" data-categoria="regionale">🏛️ Regionale</button>
     </div>
-    <div class="contatore" id="contatore"></div>
+    <div class="contatore" id="contatore" aria-live="polite"></div>
   </div>
 </div>
 
@@ -312,7 +296,7 @@
        alt="Firma di Conte Brioche" loading="lazy" onerror="this.style.display='none'">
 </footer>
 
-<div class="lightbox" id="lightbox" role="dialog" aria-label="Prima pagina ingrandita">
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Prima pagina ingrandita">
   <div class="lb-barra">
     <div class="lb-titolo">
       <div class="nome" id="lb-nome"></div>
@@ -330,7 +314,7 @@
     <button class="lb-freccia" id="lb-succ" aria-label="Giornale successivo">›</button>
   </div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
@@ -376,25 +360,15 @@
     el._t = setTimeout(function () { el.classList.remove('visibile'); }, 2600);
   }
 
-  /* ---------- Tema ---------- */
-  var temaBtn = document.getElementById('tema-btn');
-  function aggiornaTemaBtn() {
-    temaBtn.textContent = document.documentElement.dataset.tema === 'scuro' ? '☀' : '☾';
-  }
-  temaBtn.addEventListener('click', function () {
-    var scuro = document.documentElement.dataset.tema !== 'scuro';
-    if (scuro) document.documentElement.dataset.tema = 'scuro';
-    else delete document.documentElement.dataset.tema;
-    try { localStorage.setItem('tema', scuro ? 'scuro' : 'chiaro'); } catch (e) {}
-    aggiornaTemaBtn();
-  });
-  aggiornaTemaBtn();
+  /* Solo tema chiaro (decisione 29/12/2026): pulisci la vecchia scelta salvata. */
+  try { localStorage.removeItem('tema'); } catch (e) {}
 
   /* ---------- Vista grande / miniature ---------- */
   var vistaBtn = document.getElementById('vista-btn');
   function impostaVista(mini) {
     document.body.classList.toggle('miniature', mini);
     vistaBtn.textContent = mini ? '▤ Grande' : '▦ Miniature';
+    vistaBtn.setAttribute('aria-pressed', mini ? 'true' : 'false');
     try { localStorage.setItem('vista', mini ? 'miniature' : 'grande'); } catch (e) {}
   }
   var vistaSalvata = null;
@@ -413,25 +387,37 @@
     try { localStorage.setItem('preferiti', JSON.stringify(lista)); } catch (e) {}
   }
   function riordina() {
+    /* Il Matteo Times resta sempre la prima scheda: i preferiti
+       salvati vengono dopo di lui, mai davanti. */
     var preferiti = leggiPreferiti();
     carte.slice().sort(function (a, b) {
+      if (a.dataset.chiave === 'matteotimes') return -1;
+      if (b.dataset.chiave === 'matteotimes') return 1;
       var pa = preferiti.indexOf(a.dataset.chiave);
       var pb = preferiti.indexOf(b.dataset.chiave);
-      return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
+      if (pa !== -1 || pb !== -1) {
+        return (pa === -1 ? 999 : pa) - (pb === -1 ? 999 : pb);
+      }
+      return carte.indexOf(a) - carte.indexOf(b);
     }).forEach(function (c) { grid.appendChild(c); });
   }
   function aggiornaStelle() {
     var preferiti = leggiPreferiti();
     carte.forEach(function (c) {
-      c.querySelector('.stella').classList.toggle(
-        'attiva', preferiti.indexOf(c.dataset.chiave) !== -1);
+      var attiva = preferiti.indexOf(c.dataset.chiave) !== -1;
+      var stella = c.querySelector('.stella');
+      stella.classList.toggle('attiva', attiva);
+      stella.setAttribute('aria-pressed', attiva ? 'true' : 'false');
     });
   }
 
+  function normalizza(testo) {
+    return testo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
   /* ---------- Filtri, ricerca, contatore, vuoto ---------- */
   function aggiorna() {
     var attiva = document.querySelector('.filtro.attivo').dataset.categoria;
-    var testo = document.getElementById('ricerca').value.trim().toLowerCase();
+    var testo = normalizza(document.getElementById('ricerca').value.trim());
     var preferiti = leggiPreferiti();
     var visibili = 0;
     carte.forEach(function (c) {
@@ -441,19 +427,26 @@
         (attiva === 'preferiti'
           ? preferiti.indexOf(c.dataset.chiave) !== -1
           : categorie.indexOf(attiva) !== -1);
-      var passaRicerca = c.dataset.nome.toLowerCase().indexOf(testo) !== -1;
+      var passaRicerca = normalizza(c.dataset.nome).indexOf(testo) !== -1;
       var mostra = passaCategoria && passaRicerca;
       c.classList.toggle('nascosto', !mostra);
       if (mostra) visibili++;
     });
     document.getElementById('contatore').textContent =
       visibili + '/' + carte.length + ' prime pagine';
-    document.getElementById('vuoto').style.display = visibili === 0 ? 'block' : 'none';
+    var vuoto = document.getElementById('vuoto');
+    vuoto.style.display = visibili === 0 ? 'block' : 'none';
+    if (visibili === 0) {
+      vuoto.querySelector('div').textContent = attiva === 'preferiti' && !testo
+        ? 'Non hai ancora preferiti: tocca la stella su un giornale per aggiungerlo.'
+        : 'Nessun giornale trovato con questa ricerca o questo filtro.';
+    }
   }
   document.querySelectorAll('.filtro').forEach(function (btn) {
     btn.addEventListener('click', function () {
       document.querySelectorAll('.filtro').forEach(function (b) { b.classList.remove('attivo'); });
       btn.classList.add('attivo');
+      document.querySelectorAll('.filtro').forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
       aggiorna();
     });
   });
@@ -634,7 +627,7 @@
   var lbIndice = 0, scala = 1, tx = 0, ty = 0;
 
   function carteVisibili() {
-    return carte.filter(function (c) { return !c.classList.contains('nascosto'); });
+    return Array.prototype.slice.call(grid.children).filter(function (c) { return !c.classList.contains('nascosto'); });
   }
   function applicaTrasformazione() {
     lbImg.style.transform =
@@ -661,6 +654,7 @@
     var visibili = carteVisibili();
     lightbox.classList.add('aperta');
     document.body.style.overflow = 'hidden';
+    document.getElementById('lb-chiudi').focus();
     mostraInLightbox(Math.max(0, visibili.indexOf(carta)));
   }
   function chiudiLightbox() {

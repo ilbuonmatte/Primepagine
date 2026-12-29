@@ -272,12 +272,17 @@ def _valida_upgrade(resp, larghezza_minima=LARGHEZZA_MIN_UPGRADE):
 
 
 def _prova_url_upgrade(sessione, url, larghezza_minima=LARGHEZZA_MIN_UPGRADE,
-                       data_edizione=None, controllo_last_modified=False):
+                       data_edizione=None, controllo_last_modified=False,
+                       referer=None):
     """Scarica e valida un upgrade; restituisce (bytes, content_type) o None."""
+    headers = dict(HEADERS)
+    if referer:
+        headers["Referer"] = referer
     try:
-        resp = sessione.get(url, headers=HEADERS, timeout=TIMEOUT_UPGRADE)
+        resp = sessione.get(url, headers=headers, timeout=TIMEOUT_UPGRADE)
         resp.raise_for_status()
-    except Exception:
+    except Exception as e:
+        print(f"upgrade non scaricato {url}: {e}", flush=True)
         return None
     if controllo_last_modified:
         # URL fisso senza data: senza un Last-Modified dello stesso
@@ -289,6 +294,8 @@ def _prova_url_upgrade(sessione, url, larghezza_minima=LARGHEZZA_MIN_UPGRADE,
         if modificata not in (data_edizione, data_edizione - timedelta(days=1)):
             return None
     if not _valida_upgrade(resp, larghezza_minima):
+        print(f"upgrade scartato {url}: {_dimensioni_immagine(resp.content)} "
+              f"{resp.headers.get('Content-Type')}", flush=True)
         return None
     content_type = resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
     return resp.content, content_type
@@ -363,7 +370,8 @@ def _upgrade(chiave: str, data_edizione, sessione):
         tentativi.append((
             f"https://www.lastampa.it/edicola/api/cover.php?newspaper=LASTAMPA"
             f"&edition=NAZIONALE&issue={aaaa}{mm}{gg}&width=990&height=1350",
-            LARGHEZZA_MIN_UPGRADE, False, "lastampa"))
+            LARGHEZZA_MIN_UPGRADE, False, "lastampa",
+            "https://www.lastampa.it/edicola/"))
     elif chiave == "corriere":
         tentativi.append((
             "https://static2.rcsobjects.it/images/corrierefc_nazionale_web-Big.jpg",
@@ -392,11 +400,15 @@ def _upgrade(chiave: str, data_edizione, sessione):
         m = re.search(r"/S24/(\d{4})(\d{2})(\d{2})/", url or "")
         if url and m and date(int(m.group(1)), int(m.group(2)),
                               int(m.group(3))) == d:
-            tentativi.append((url, LARGHEZZA_MIN_UPGRADE, False, "gialloscuro"))
-    for url, larghezza_minima, controllo_lm, fonte in tentativi:
+            tentativi.append((url, LARGHEZZA_MIN_UPGRADE, False, "gialloscuro",
+                              "https://www.gialloscuro.it/"))
+    for tentativo in tentativi:
+        url, larghezza_minima, controllo_lm, fonte = tentativo[:4]
+        referer = tentativo[4] if len(tentativo) > 4 else None
         esito = _prova_url_upgrade(
             sessione, url, larghezza_minima=larghezza_minima,
-            data_edizione=d, controllo_last_modified=controllo_lm)
+            data_edizione=d, controllo_last_modified=controllo_lm,
+            referer=referer)
         if esito:
             return esito[0], esito[1], fonte
     return None
@@ -475,6 +487,7 @@ def _scarica(chiave: str):
 def _registra(chiave: str, nuova: dict):
     global _ultima_verifica
     nuova["etag"] = hashlib.sha256(nuova["bytes"]).hexdigest()[:16]
+    nuova["dimensioni"] = _dimensioni_immagine(nuova["bytes"])
     with _lock:
         _cache[chiave] = nuova
         _ultima_verifica = datetime.now(FUSO)
@@ -580,6 +593,8 @@ def api_dati():
             "data_edizione_lunga": data_lunga(data_ed) if data_ed else None,
             "numero": voce.get("numero") if voce else None,
             "fonte": voce.get("fonte") if voce else None,
+            "larghezza": voce["dimensioni"][0] if voce and voce.get("dimensioni") else None,
+            "altezza": voce["dimensioni"][1] if voce and voce.get("dimensioni") else None,
             "img": f"/img/{chiave}" + (f"?v={data_ed.isoformat()}" if data_ed else ""),
         })
     data_principale = max(date_presenti) if date_presenti else None
@@ -606,18 +621,6 @@ def api_dati():
     )
     return risposta
 
-
-@app.route("/aggiornamenti")
-def aggiornamenti():
-    """Compatibilita': ora restituisce la vera data dell'edizione, non la consultazione."""
-    edizioni = tutte_le_edizioni()
-    return jsonify({
-        chiave: (
-            edizioni[chiave]["data_edizione"].isoformat()
-            if edizioni.get(chiave) and edizioni[chiave]["data_edizione"] else None
-        )
-        for chiave, _, _, _ in TESTATE
-    })
 
 
 @app.route("/img/<nome>")
@@ -651,6 +654,17 @@ def _riscalda():
         tutte_le_edizioni()
     except Exception:
         pass
+
+
+@app.after_request
+def _intestazioni(risposta):
+    risposta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    risposta.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.path == "/":
+        # La pagina deve aggiornarsi subito dopo una pubblicazione,
+        # anche nell'app installata: niente copia vecchia.
+        risposta.headers["Cache-Control"] = "no-cache"
+    return risposta
 
 
 threading.Thread(target=_riscalda, daemon=True).start()
