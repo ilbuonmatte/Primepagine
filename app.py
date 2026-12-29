@@ -16,6 +16,7 @@ Note oneste sulle fonti, verificate il 26 dicembre 2026:
   dallo slug dell'edizione.
 """
 
+import hashlib
 import re
 import threading
 import time
@@ -25,7 +26,7 @@ from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
 import requests
-from flask import Flask, Response, jsonify, render_template
+from flask import Flask, Response, jsonify, render_template, request
 
 app = Flask(__name__)
 
@@ -36,7 +37,13 @@ HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     )
 }
-DURATA_CACHE = 30 * 60  # secondi: le prime pagine cambiano una volta al giorno
+# 10 minuti, come il riscaldamento del mattino (ogni 10 minuti dalle
+# 04:35): ogni visita del bot trova la copia appena scaduta, la fa
+# aggiornare in sottofondo e le edizioni nuove sono pronte per chi
+# apre il sito dopo, senza far aspettare nessuno.
+DURATA_CACHE = 10 * 60
+# Se un aggiornamento fallisce, si riprova dopo 2 minuti, non a ogni visita.
+RITARDO_RIPROVA = 2 * 60
 TIMEOUT = (5, 15)
 
 # chiave, nome, pagina fonte, categorie (multiple: il filtro le usa tutte)
@@ -97,6 +104,8 @@ NOMI_MESI = ["", "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
 
 _cache = {}
 _lock = threading.Lock()
+_in_aggiornamento = set()  # chiavi con aggiornamento in sottofondo in corso
+_lock_primo_carico = {}  # un lock per testata: niente scaricamenti doppi a freddo
 _ultima_verifica = None
 
 
@@ -207,24 +216,68 @@ def _scarica(chiave: str):
     raise ultimo_errore or ValueError("Immagine non scaricabile")
 
 
-def edizione(chiave: str, forza: bool = False):
-    """Edizione corrente di una testata, con cache e ripiego sulla copia vecchia."""
+def _registra(chiave: str, nuova: dict):
     global _ultima_verifica
-    ora = time.time()
-    with _lock:
-        voce = _cache.get(chiave)
-    if voce and not forza and ora - voce["ts"] < DURATA_CACHE:
-        return voce
-    try:
-        nuova = _scarica(chiave)
-    except Exception:
-        if voce:  # meglio l'ultima copia buona che un buco
-            return voce
-        raise
+    nuova["etag"] = hashlib.sha256(nuova["bytes"]).hexdigest()[:16]
     with _lock:
         _cache[chiave] = nuova
         _ultima_verifica = datetime.now(FUSO)
     return nuova
+
+
+def _aggiorna_in_sottofondo(chiave: str):
+    """Un solo aggiornamento per testata; chi visita non aspetta."""
+    with _lock:
+        if chiave in _in_aggiornamento:
+            return
+        _in_aggiornamento.add(chiave)
+
+    def lavoro():
+        try:
+            _registra(chiave, _scarica(chiave))
+        except Exception:
+            # Resta l'ultima copia buona, con la sua vera data; la
+            # prossima riprova tra RITARDO_RIPROVA, non subito.
+            with _lock:
+                voce = _cache.get(chiave)
+                if voce:
+                    voce["ts"] = time.time() - DURATA_CACHE + RITARDO_RIPROVA
+        finally:
+            with _lock:
+                _in_aggiornamento.discard(chiave)
+
+    threading.Thread(target=lavoro, daemon=True).start()
+
+
+def edizione(chiave: str, forza: bool = False):
+    """Edizione di una testata.
+
+    Con una copia in cache, anche scaduta, la si serve subito (con la
+    sua vera data) e l'aggiornamento parte in sottofondo una volta
+    sola: il visitatore non aspetta la ricarica delle fonti. Solo a
+    cache vuota si scarica aspettando, una volta per testata anche
+    con visite simultanee.
+    """
+    ora = time.time()
+    with _lock:
+        voce = _cache.get(chiave)
+    if voce and not forza:
+        if ora - voce["ts"] >= DURATA_CACHE:
+            _aggiorna_in_sottofondo(chiave)
+        return voce
+    with _lock:
+        lock = _lock_primo_carico.setdefault(chiave, threading.Lock())
+    with lock:
+        with _lock:
+            voce = _cache.get(chiave)
+        if voce and not forza:
+            return voce
+        try:
+            return _registra(chiave, _scarica(chiave))
+        except Exception:
+            if voce:  # meglio l'ultima copia buona che un buco
+                return voce
+            raise
 
 
 def tutte_le_edizioni():
@@ -247,7 +300,8 @@ def home():
          "sito": SITI_UFFICIALI.get(c)}
         for c, n, _, cat in TESTATE
     ]
-    return render_template("index.html", giornali=giornali)
+    return render_template("index.html", giornali=giornali,
+                           versione=oggi_roma().strftime("%Y%m%d"))
 
 
 @app.route("/api/dati")
@@ -269,11 +323,11 @@ def api_dati():
             "data_edizione": data_ed.isoformat() if data_ed else None,
             "data_edizione_lunga": data_lunga(data_ed) if data_ed else None,
             "numero": voce.get("numero") if voce else None,
-            "img": f"/img/{chiave}",
+            "img": f"/img/{chiave}" + (f"?v={data_ed.isoformat()}" if data_ed else ""),
         })
     data_principale = max(date_presenti) if date_presenti else None
     data_minima = min(date_presenti) if date_presenti else None
-    return jsonify({
+    risposta = jsonify({
         "oggi": oggi.isoformat(),
         "oggi_lunga": data_lunga(oggi),
         "data_principale": data_principale.isoformat() if data_principale else None,
@@ -288,6 +342,12 @@ def api_dati():
         ),
         "giornali": voci,
     })
+    # Breve: le date restano quelle vere verificate; il browser puo'
+    # riusare la risposta un minuto e aggiornarla in sottofondo.
+    risposta.headers["Cache-Control"] = (
+        "public, max-age=60, stale-while-revalidate=600"
+    )
+    return risposta
 
 
 @app.route("/aggiornamenti")
@@ -311,10 +371,32 @@ def img(nome):
         voce = edizione(nome)
     except Exception:
         return "Prima pagina non disponibile in questo momento", 502
-    dati, content_type = voce["bytes"], voce["content_type"]
-    risposta = Response(dati, mimetype=content_type)
-    risposta.headers["Cache-Control"] = "public, max-age=1800"
+    etag = voce.get("etag")
+    # URL con ?v=<data edizione>: quella edizione non cambia, cache
+    # lunga. Senza versione (link condivisi): cache breve.
+    if request.args.get("v"):
+        cache_control = "public, max-age=3600, stale-while-revalidate=86400"
+    else:
+        cache_control = "public, max-age=600, stale-while-revalidate=3600"
+    if etag and request.headers.get("If-None-Match", "").strip('"') == etag:
+        risposta = Response(status=304)
+    else:
+        risposta = Response(voce["bytes"], mimetype=voce["content_type"])
+    risposta.headers["Cache-Control"] = cache_control
+    if etag:
+        risposta.headers["ETag"] = f'"{etag}"'
     return risposta
+
+
+def _riscalda():
+    """All'avvio del server scarica gia' le testate in sottofondo."""
+    try:
+        tutte_le_edizioni()
+    except Exception:
+        pass
+
+
+threading.Thread(target=_riscalda, daemon=True).start()
 
 
 if __name__ == "__main__":

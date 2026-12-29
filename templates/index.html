@@ -226,7 +226,7 @@
     <span class="folio-data" id="folio-data"></span>
     <span class="folio-testate" id="folio-testate"></span>
   </div>
-  <img class="conte" src="https://matteo-times.pages.dev/img/conte-brioche.jpg"
+  <img class="conte" src="https://matteo-times.pages.dev/img/conte-brioche.jpg?v={{ versione }}"
        alt="Conte Brioche" onerror="this.style.display='none'">
   <h1>Prime Pagine</h1>
   <div class="sottotitolo">I quotidiani italiani, tutti in un unico luogo</div>
@@ -267,12 +267,13 @@
       <h2>{{ g.nome }}</h2>
       <div class="contenitore-immagine">
         <div class="scheletro"></div>
-        <img class="prima-pagina" src="/img/{{ g.chiave }}" alt="Prima pagina {{ g.nome }}" loading="lazy">
+        <img class="prima-pagina" alt="Prima pagina {{ g.nome }}" decoding="async"
+             {% if loop.first %}loading="eager" fetchpriority="high"{% else %}loading="lazy"{% endif %}>
         <div class="mancante">Prima pagina non disponibile in questo momento.</div>
       </div>
       {% if g.chiave == 'matteotimes' %}
       <div class="badge-conte" id="badge-conte">
-        <img src="https://matteo-times.pages.dev/img/conte-brioche.jpg" alt=""
+        <img src="https://matteo-times.pages.dev/img/conte-brioche.jpg?v={{ versione }}" alt=""
              onerror="document.getElementById('badge-conte').style.display='none'">
         <span class="badge-testo">diretto da Conte Brioche</span>
       </div>
@@ -291,7 +292,7 @@
   <div id="nota-edizioni"></div>
   <div id="aggiornamento"></div>
   <div class="diretto">Diretto da Conte Brioche, redazione del Matteo Times</div>
-  <img class="firma" src="https://matteo-times.pages.dev/img/firma-conte-brioche.png"
+  <img class="firma" src="https://matteo-times.pages.dev/img/firma-conte-brioche.png?v={{ versione }}"
        alt="Firma di Conte Brioche" loading="lazy" onerror="this.style.display='none'">
 </footer>
 
@@ -451,9 +452,13 @@
 
   /* ---------- Immagini e date ---------- */
   function urlImmagine(chiave) {
-    return '/img/' + chiave;
+    var d = datiPerChiave[chiave];
+    return '/img/' + chiave + (d && d.data_edizione ? '?v=' + d.data_edizione : '');
   }
+  var immaginiCaricate = false;
   function caricaImmagini() {
+    if (immaginiCaricate) return;
+    immaginiCaricate = true;
     carte.forEach(function (c) {
       var img = c.querySelector('img.prima-pagina');
       var mancante = c.querySelector('.mancante');
@@ -508,12 +513,16 @@
         ? 'Ultima verifica delle fonti: ' + dati.ultima_verifica + '.'
         : '';
       aggiornaDate();
+      caricaImmagini();
     })
     .catch(function () {
       document.getElementById('edizione').textContent =
         'Non riesco a verificare le date delle edizioni in questo momento.';
       aggiornaDate();
+      caricaImmagini();
     });
+  /* Se i dati tardano, le immagini partono comunque senza versione. */
+  setTimeout(caricaImmagini, 2500);
 
   /* ---------- Condivisione ---------- */
   function condividi(carta) {
@@ -682,7 +691,7 @@
   riordina();
   aggiornaStelle();
   aggiorna();
-  caricaImmagini();
+  /* Le immagini partono con i dati, con la versione della loro data. */
 })();
 </script>
 </body>
