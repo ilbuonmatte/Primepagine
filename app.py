@@ -73,6 +73,20 @@ TIMEOUT = (5, 15)
 # Gli upgrade sono un miglioramento, mai un blocco: timeout brevi e in
 # caso di errore si tiene l'immagine giornalone gia' scaricata.
 TIMEOUT_UPGRADE = (3, 8)
+# Il timeout di lettura di requests e' tra un blocco e l'altro, non
+# totale: una fonte che gocciola puo' tenere occupato un thread per
+# minuti. Per questo ogni scaricamento ha anche una scadenza totale
+# e un tetto di byte (vedi _get). Le immagini vere stanno sotto i
+# 650 KB; 3 MB e' gia' un margine largo e limita la memoria cache
+# (una sola copia per testata, 18 testate).
+MAX_BYTE_HTML = 1_500_000
+MAX_BYTE_IMMAGINE = 3_000_000
+# Mai 18 aggiornamenti insieme: alla scadenza della cache tutte le
+# testate scadono nello stesso momento e il 30 dicembre 2026 il
+# server gratuito (poca CPU, un solo worker) e' rimasto irraggiungibile
+# per circa un'ora due volte. Al massimo 4 scaricamenti alla volta;
+# gli altri aspettano in coda, chi visita usa la copia in cache.
+MAX_AGGIORNAMENTI_SIMULTANEI = 4
 # Pagina intera: rapporto larghezza/altezza da quotidiano vero.
 RAPPORTO_MAX_INTERA = 0.74
 LARGHEZZA_MIN_UPGRADE = 650
@@ -144,6 +158,52 @@ _lock = threading.Lock()
 _in_aggiornamento = set()  # chiavi con aggiornamento in sottofondo in corso
 _lock_primo_carico = {}  # un lock per testata: niente scaricamenti doppi a freddo
 _ultima_verifica = None
+# Pool unico e limitato per gli aggiornamenti in sottofondo: le
+# richieste oltre le 4 simultanee restano in coda, non aprono altri
+# thread ne' altre connessioni verso le fonti.
+_pool_aggiornamenti = ThreadPoolExecutor(
+    max_workers=MAX_AGGIORNAMENTI_SIMULTANEI,
+    thread_name_prefix="pp-aggiornamento",
+)
+
+
+class _RispostaLimitata:
+    """Risposta gia' scaricata entro scadenza e tetto di byte."""
+
+    def __init__(self, content, headers):
+        self.content = content
+        self.headers = headers
+
+    @property
+    def text(self):
+        return self.content.decode("utf-8", errors="replace")
+
+    def raise_for_status(self):
+        return None
+
+
+def _get(sessione, url, headers, timeout, max_bytes):
+    """GET con scadenza totale vera e tetto di byte.
+
+    requests con timeout=(connessione, lettura) puo' restare appeso
+    molto oltre se la fonte manda un blocco ogni tanto: qui dopo
+    connessione+lettura+5 secondi si chiude comunque, e oltre
+    max_bytes si interrompe. Solleva in caso di errore HTTP.
+    """
+    scadenza = time.monotonic() + timeout[0] + timeout[1] + 5
+    with sessione.get(url, headers=headers, timeout=timeout,
+                      stream=True) as resp:
+        resp.raise_for_status()
+        blocchi = []
+        totale = 0
+        for blocco in resp.iter_content(chunk_size=65536):
+            if time.monotonic() > scadenza:
+                raise TimeoutError(f"Scadenza totale superata: {url}")
+            totale += len(blocco)
+            if totale > max_bytes:
+                raise ValueError(f"Risposta troppo grande ({totale} byte): {url}")
+            blocchi.append(blocco)
+        return _RispostaLimitata(b"".join(blocchi), resp.headers)
 
 
 def oggi_roma() -> date:
@@ -282,7 +342,7 @@ def _prova_url_upgrade(sessione, url, larghezza_minima=LARGHEZZA_MIN_UPGRADE,
     if referer:
         headers["Referer"] = referer
     try:
-        resp = sessione.get(url, headers=headers, timeout=TIMEOUT_UPGRADE)
+        resp = _get(sessione, url, headers, TIMEOUT_UPGRADE, MAX_BYTE_IMMAGINE)
         resp.raise_for_status()
     except Exception as e:
         print(f"upgrade non scaricato {url}: {e}", flush=True)
@@ -320,9 +380,10 @@ def _copertine_gialloscuro(sessione):
             return _cache_gialloscuro["copertine"]
         copertine = {}
         try:
-            r = sessione.get(
+            r = _get(
+                sessione,
                 "https://www.gialloscuro.it/?gs_vista=copertine&gs_tipo=quotidiani",
-                headers=HEADERS, timeout=TIMEOUT_UPGRADE,
+                HEADERS, TIMEOUT_UPGRADE, MAX_BYTE_HTML,
             )
             r.raise_for_status()
             for tag in re.findall(r"<img[^>]+>", r.text, re.IGNORECASE):
@@ -420,7 +481,7 @@ def _upgrade(chiave: str, data_edizione, sessione):
 def _scarica_matteo_times(pagina_url: str):
     """Ultima edizione del Matteo Times da dati.js: prima voce dell'elenco."""
     sessione = requests.Session()
-    r = sessione.get(pagina_url, headers=HEADERS, timeout=TIMEOUT)
+    r = _get(sessione, pagina_url, HEADERS, TIMEOUT, MAX_BYTE_HTML)
     r.raise_for_status()
     # Prima voce EDIZIONI: numero, slug (data vera) e miniatura.
     m = re.search(
@@ -431,7 +492,7 @@ def _scarica_matteo_times(pagina_url: str):
     if not m:
         raise ValueError("Ultima edizione non trovata in dati.js")
     numero, anno, mese, giorno, miniatura = m.groups()
-    resp = sessione.get(urljoin(pagina_url, miniatura), headers=HEADERS, timeout=TIMEOUT)
+    resp = _get(sessione, urljoin(pagina_url, miniatura), HEADERS, TIMEOUT, MAX_BYTE_IMMAGINE)
     resp.raise_for_status()
     if not resp.headers.get("Content-Type", "").startswith("image/"):
         raise ValueError("La miniatura non e' un'immagine")
@@ -451,7 +512,7 @@ def _scarica(chiave: str):
     if chiave == "matteotimes":
         return _scarica_matteo_times(pagina_url)
     sessione = requests.Session()
-    r = sessione.get(pagina_url, headers=HEADERS, timeout=TIMEOUT)
+    r = _get(sessione, pagina_url, HEADERS, TIMEOUT, MAX_BYTE_HTML)
     r.raise_for_status()
     data_edizione = _data_da_html(r.text)
     url_intera, url_riserva = _url_immagine(r.text, pagina_url)
@@ -460,7 +521,7 @@ def _scarica(chiave: str):
         if not url:
             continue
         try:
-            resp = sessione.get(url, headers=HEADERS, timeout=TIMEOUT)
+            resp = _get(sessione, url, HEADERS, TIMEOUT, MAX_BYTE_IMMAGINE)
             resp.raise_for_status()
             if not resp.headers.get("Content-Type", "").startswith("image/"):
                 raise ValueError("La fonte non ha restituito un'immagine")
@@ -518,7 +579,9 @@ def _aggiorna_in_sottofondo(chiave: str):
             with _lock:
                 _in_aggiornamento.discard(chiave)
 
-    threading.Thread(target=lavoro, daemon=True).start()
+    # Nel pool limitato, non un thread nuovo per testata: al massimo
+    # MAX_AGGIORNAMENTI_SIMULTANEI scaricamenti alla volta.
+    _pool_aggiornamenti.submit(lavoro)
 
 
 def edizione(chiave: str, forza: bool = False):
@@ -553,15 +616,37 @@ def edizione(chiave: str, forza: bool = False):
 
 
 def tutte_le_edizioni():
-    """Tutte le testate in parallelo; un errore non fa cadere le altre."""
+    """Tutte le testate; un errore non fa cadere le altre.
+
+    Con la cache piena (anche scaduta) si risponde subito dalla
+    copia, senza pool: edizione() fa partire l'aggiornamento in
+    sottofondo limitato e restituisce la copia. Solo le testate
+    senza copia si scaricano aspettando, al massimo 4 alla volta e
+    con una scadenza complessiva: oltre, quella testata risulta non
+    disponibile per questa risposta invece di bloccare /api/dati.
+    """
     risultati = {}
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futuri = {pool.submit(edizione, t[0]): t[0] for t in TESTATE}
+    mancanti = []
+    for chiave, *_ in TESTATE:
+        with _lock:
+            in_cache = chiave in _cache
+        if in_cache:
+            risultati[chiave] = edizione(chiave)
+        else:
+            mancanti.append(chiave)
+    if mancanti:
+        scadenza = time.monotonic() + 30
+        pool = ThreadPoolExecutor(max_workers=MAX_AGGIORNAMENTI_SIMULTANEI)
+        futuri = {pool.submit(edizione, c): c for c in mancanti}
         for futuro, chiave in futuri.items():
             try:
-                risultati[chiave] = futuro.result()
+                risultati[chiave] = futuro.result(
+                    timeout=max(0.1, scadenza - time.monotonic()))
             except Exception:
                 risultati[chiave] = None
+        # Senza aspettare: uno scaricamento lento finisce in
+        # sottofondo e riempie la cache per la visita dopo.
+        pool.shutdown(wait=False)
     return risultati
 
 
