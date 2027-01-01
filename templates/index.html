@@ -50,8 +50,9 @@
   h1 { font-family: 'Playfair Display', Georgia, serif; font-weight: 900; font-size: 36px; margin: 2px 0 0; line-height: 1.05; }
   .sottotitolo { color: var(--rosso); font-style: italic; font-size: 14.5px; margin-top: 2px; }
   .sezioni {
-    margin-top: 8px; padding: 6px 0; font-size: 11.5px;
-    letter-spacing: .18em; text-transform: uppercase; color: var(--grigio-testo);
+    margin-top: 8px; padding: 6px 0; font-size: clamp(9px, 2.9vw, 11.5px);
+    letter-spacing: clamp(.06em, .5vw, .18em); text-transform: uppercase;
+    color: var(--grigio-testo); white-space: nowrap;
     border-top: 3px double var(--bordo); border-bottom: 1px solid var(--bordo);
   }
   .edizione {
